@@ -10,6 +10,12 @@ Variante de **EA Station** que además de BTS TETRA hace **DMR, YSF/C4FM y NXDN 
 
 Como motor TETRA usa `bluestation-bs` de **Bost FlowStation** (EA4HBL, fork de FlowStation de YO6RZV sobre tetra-bluestation, licencia Apache 2.0). La parte MMDVM usa **MMDVM-IQ, MMDVM-Host, DMRGateway, YSFGateway y NXDNGateway** de Jonathan Naylor G4KLX (GPL v2), que se descargan y compilan en la Raspberry al pulsar «Instalar DMR».
 
+![Inicio: TETRA y los modos MMDVM a la vez](docs/inicio.png)
+
+![Modo y DMR: elegir modo y ajustes de DMR, YSF y NXDN](docs/modo-y-dmr.png)
+
+*Capturas del panel en modo demostración (datos inventados).*
+
 ```
  modo TETRA + DMR
                           ┌── /dev/shm/eahub ── módulo SoapySDR "eahub" ── bluestation-bs (TETRA)
