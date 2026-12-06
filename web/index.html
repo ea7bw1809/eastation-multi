@@ -1,0 +1,1934 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#070b14">
+<title>EA Station Multi</title>
+<style>
+:root{
+  --bg:#070b14;--bg2:#0c1322;--card:rgba(18,27,46,.72);--line:rgba(120,160,220,.14);
+  --tx:#e6edf8;--mut:#8796b0;--dim:#56647e;
+  --acc:#2ee6c5;--acc2:#3b8bff;--warn:#ffb547;--bad:#ff5c7a;--ok:#36e07c;
+  --r:16px;--mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100%}
+body{background:
+  radial-gradient(900px 500px at 85% -10%,rgba(59,139,255,.18),transparent 60%),
+  radial-gradient(700px 400px at -10% 10%,rgba(46,230,197,.10),transparent 60%),var(--bg);
+  background-attachment:fixed}
+button,input,select{font:inherit;color:inherit}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* header */
+header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:12px 20px;
+  background:rgba(7,11,20,.78);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.2px}
+.logo svg{width:30px;height:30px}
+.logo small{display:block;font-weight:500;color:var(--mut);font-size:11px;letter-spacing:1.4px;text-transform:uppercase}
+.hspace{flex:1}
+.chip{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;
+  border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:12px;color:var(--mut);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.dot.ok{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.dot.bad{background:var(--bad);box-shadow:0 0 10px var(--bad)}
+.dot.warn{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.chip.demo{color:var(--warn);border-color:rgba(255,181,71,.35)}
+
+/* nav */
+nav{display:flex;gap:4px;padding:10px 20px 0;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{background:none;border:0;padding:9px 14px;border-radius:10px;color:var(--mut);cursor:pointer;white-space:nowrap;font-weight:500}
+nav button.on{background:rgba(46,230,197,.10);color:var(--acc)}
+nav button:hover{color:var(--tx)}
+main{padding:16px 20px 40px;max-width:1400px;margin:0 auto}
+.view{display:none}.view.on{display:block;animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+
+.grid{display:grid;gap:14px}
+.g4{grid-template-columns:repeat(4,1fr)}.g2{grid-template-columns:1.4fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:1000px){.g4{grid-template-columns:repeat(2,1fr)}.g2,.g3{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;backdrop-filter:blur(10px)}
+.card h3{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:1.2px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card h3 .r{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}
+
+/* KPIs */
+.kpi .v{font-size:28px;font-weight:700;font-family:var(--mono);letter-spacing:-.5px}
+.kpi .l{color:var(--mut);font-size:12px}
+.kpi .s{color:var(--dim);font-size:11px;margin-top:2px}
+
+/* on air */
+.onair{position:relative;overflow:hidden;min-height:150px;display:flex;flex-direction:column;justify-content:center}
+.onair.live{border-color:rgba(46,230,197,.45);box-shadow:0 0 0 1px rgba(46,230,197,.15),0 10px 40px -10px rgba(46,230,197,.35)}
+.onair .idle{color:var(--dim);text-align:center}
+.onair .cs{font-size:40px;font-weight:800;letter-spacing:1px;line-height:1}
+.onair .meta{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;color:var(--mut)}
+.onair .meta b{color:var(--tx);font-family:var(--mono)}
+.onair .tag{position:absolute;top:14px;right:14px;font-size:11px;font-weight:700;letter-spacing:1.5px;padding:4px 10px;border-radius:6px;background:var(--bad);color:#fff;animation:pulse 1.2s infinite}
+.onair .tag.red{background:var(--acc2)}
+@keyframes pulse{50%{opacity:.55}}
+.wave{display:flex;gap:3px;align-items:center;height:34px;margin-top:14px}
+.wave i{flex:1;max-width:6px;border-radius:3px;background:linear-gradient(var(--acc),var(--acc2));animation:w 1s ease-in-out infinite}
+@keyframes w{0%,100%{height:15%}50%{height:100%}}
+
+/* timeslots */
+.ts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.slot{border:1px solid var(--line);border-radius:12px;padding:12px;min-height:92px;background:rgba(255,255,255,.02);transition:.2s}
+.slot .n{font-size:11px;color:var(--dim);font-weight:700;letter-spacing:1px}
+.slot .u{font-weight:700;margin-top:6px}
+.slot .x{font-size:12px;color:var(--mut);font-family:var(--mono)}
+.slot.mcch{border-color:rgba(59,139,255,.35);background:rgba(59,139,255,.07)}
+.slot.busy{border-color:rgba(46,230,197,.5);background:rgba(46,230,197,.08)}
+@media(max-width:600px){.ts{grid-template-columns:repeat(2,1fr)}}
+
+/* listas */
+.list{display:flex;flex-direction:column;max-height:420px;overflow:auto}
+.row{display:flex;align-items:center;gap:12px;padding:9px 4px;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.ico{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:13px;flex:none;background:rgba(255,255,255,.05)}
+.ico.call{background:rgba(46,230,197,.14);color:var(--acc)}
+.ico.reg{background:rgba(54,224,124,.14);color:var(--ok)}
+.ico.unreg{background:rgba(255,92,122,.12);color:var(--bad)}
+.ico.sds{background:rgba(255,181,71,.14);color:var(--warn)}
+.ico.sys{background:rgba(59,139,255,.14);color:var(--acc2)}
+.row .main{flex:1;min-width:0}
+.row .main b{font-weight:600}
+.row .sub{color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .time{color:var(--dim);font-size:11px;font-family:var(--mono)}
+.flag{display:inline-block;width:20px;height:15px;border-radius:3px;object-fit:cover;vertical-align:-2px;margin-right:7px;box-shadow:0 0 0 1px rgba(255,255,255,.14);background:rgba(255,255,255,.06)}
+.flag.nf{background:repeating-linear-gradient(45deg,rgba(255,255,255,.06) 0 3px,transparent 3px 6px)}
+.onair .flag{width:46px;height:34px;border-radius:5px;vertical-align:-3px;margin-right:12px}
+.onair .who{color:var(--mut);margin-top:6px;font-size:15px}
+.slot .flag{width:16px;height:12px;margin-right:5px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:1px;font-weight:600;padding:8px 6px;border-bottom:1px solid var(--line)}
+td{padding:10px 6px;border-bottom:1px solid var(--line)}
+.bars{display:inline-flex;gap:2px;align-items:flex-end;height:14px}
+.bars i{width:4px;background:var(--dim);border-radius:1px}.bars i.on{background:var(--acc)}
+
+/* spark */
+.spark{width:100%;height:90px}
+/* forms */
+.form{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media(max-width:600px){.form{grid-template-columns:1fr}}
+label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--mut)}
+input,select{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;font-family:var(--mono)}
+input:focus,select:focus{border-color:var(--acc)}
+.hint{font-size:11px;color:var(--dim)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.btn{border:1px solid var(--line);background:rgba(255,255,255,.04);padding:9px 16px;border-radius:10px;cursor:pointer;font-weight:600}
+.btn:hover{border-color:var(--acc)}
+.btn.p{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#04121a;border:0}
+.btn.d{color:var(--bad)}
+.btn:disabled{opacity:.4;cursor:not-allowed;filter:grayscale(.6)}
+.slider{display:flex;align-items:center;gap:10px}.slider input[type=range]{flex:1;padding:0;accent-color:var(--acc)}
+.slider output{min-width:70px;text-align:right;font-family:var(--mono)}
+.meter{height:8px;border-radius:6px;background:rgba(255,255,255,.06);overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .6s}
+.meter.hot i{background:linear-gradient(90deg,var(--warn),var(--bad))}
+pre.log{font-family:var(--mono);font-size:11.5px;color:#a9b8d3;background:rgba(0,0,0,.35);border-radius:12px;padding:12px;max-height:420px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.tgs{display:flex;flex-wrap:wrap;gap:6px}
+.tgs span{font-family:var(--mono);font-size:12px;padding:4px 9px;border-radius:8px;background:rgba(59,139,255,.1);border:1px solid rgba(59,139,255,.25)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(80px);background:#111a2c;border:1px solid var(--line);padding:11px 18px;border-radius:12px;transition:.3s;z-index:50}
+.toast.on{transform:translateX(-50%) translateY(0)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;place-items:center;z-index:40;padding:12px;overflow:auto}
+html,body{max-width:100%;overflow-x:hidden}
+.modal.on{display:grid}.modal .card{width:min(360px,100%);max-width:calc(100vw - 24px)}
+textarea{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;font-family:var(--mono);font-size:13px;resize:vertical;color:inherit}
+textarea:focus{border-color:var(--acc)}
+.fields{display:flex;flex-direction:column;gap:12px}
+.fld{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:4px 12px;align-items:center}
+.fld .t{color:var(--tx);font-size:13.5px;font-weight:500}.fld .h{grid-column:1/-1;font-size:11.5px;color:var(--dim)}
+.fld input,.fld select{width:100%}
+.unit{position:relative;display:block}.unit input{padding-right:38px}.unit i{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--dim);font-size:12px}
+.sw{flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer}
+.sw input{appearance:none;width:42px;height:24px;border-radius:12px;background:rgba(255,255,255,.12);position:relative;padding:0;border:0;cursor:pointer;flex:none;transition:.2s}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
+.sw input:checked{background:var(--acc)}.sw input:checked::after{left:21px}
+.sw span:first-of-type{color:var(--tx);font-size:13.5px}
+.grow{display:grid;grid-template-columns:minmax(0,1fr) 110px 40px;gap:8px;margin-bottom:8px}
+@media(max-width:600px){.fld{grid-template-columns:1fr}}
+.ptm{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.ptm summary{cursor:pointer;font-weight:600;font-size:13.5px;padding:4px 0}
+.tminfo{margin-bottom:14px;font-size:13.5px;color:var(--mut)}.tminfo b{color:var(--tx)}
+.ov{display:inline-block;font-size:11px;font-weight:700;color:var(--warn);border:1px solid rgba(255,181,71,.35);border-radius:6px;padding:1px 6px;margin-left:6px}
+.cv{position:relative;height:220px;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cv.sq{height:220px}.cv.wf{height:180px}.cv canvas{position:absolute;inset:0;width:100%;height:100%}
+.kpi .v.sm{font-size:19px}
+.qt .q{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:rgba(255,255,255,.02)}
+.qt .q .l{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1px}
+.qt .q .n{font-family:var(--mono);font-size:22px;font-weight:700;margin-top:4px}
+.qt .q .s{font-size:11.5px;color:var(--dim);font-family:var(--mono)}
+.qt .q.ok .n{color:var(--acc)}.qt .q.warn .n{color:var(--warn)}.qt .q.bad .n{color:var(--bad)}
+.qt .bar{height:5px;border-radius:3px;background:rgba(255,255,255,.07);margin-top:8px;overflow:hidden}.qt .bar i{display:block;height:100%;background:currentColor}
+.qt .q.ok .bar{color:var(--acc)}.qt .q.warn .bar{color:var(--warn)}.qt .q.bad .bar{color:var(--bad)}
+.grow2{display:flex;justify-content:space-between;font-family:var(--mono);font-size:13px;padding:2px 0}
+.plist{display:flex;flex-direction:column;gap:10px}
+.prof{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:rgba(255,255,255,.02)}
+.prof.act{border-color:rgba(46,230,197,.5);background:rgba(46,230,197,.06)}
+.prof .main{flex:1;min-width:160px}.prof .main b{font-size:15px}
+.prof .sub{color:var(--mut);font-size:12px;font-family:var(--mono);word-break:break-all}
+.prof .badge{font-size:11px;font-weight:700;color:var(--acc);letter-spacing:.5px}
+.prof .btn{padding:6px 12px;font-size:13px}
+.pedit{border-top:1px solid var(--line);margin-top:14px;padding-top:6px}
+html,body{overflow-x:clip}
+[hidden]{display:none!important}
+.toast{opacity:0;pointer-events:none}.toast.on{opacity:1}
+@media(max-width:640px){header{flex-wrap:wrap;gap:8px;padding:10px 14px}.hspace{flex-basis:100%;height:0}#clock{display:none}nav,main{padding-left:14px;padding-right:14px}}
+footer{color:var(--dim);font-size:11px;text-align:center;padding:10px}
+
+/* ===== Tema profesional oscuro ===== */
+:root{--bg:#050a19;--side:#060d22;--card:#0a1530;--card2:#0e1c3e;--line:#1b2a58;--tx:#e9eefb;--mut:#8f9bc8;--dim:#5b679b;
+  --acc:#3cc8ff;--acc2:#3d63d8;--warn:#ffa630;--bad:#ff5d73;--ok:#38d97c;--r:10px}
+body{background:radial-gradient(900px 600px at 70% -200px,rgba(60,200,255,.07),transparent 70%),var(--bg);background-attachment:fixed}
+#nav .grp,.card h3,.kpi .l,.qt .q .l{font-family:var(--mono);letter-spacing:1.6px}
+.card h3{color:var(--acc)}
+header.top h1{font-weight:800;letter-spacing:.3px}
+html,body{background:var(--bg)}body{background:var(--bg);display:grid;grid-template-columns:228px minmax(0,1fr);min-height:100vh}
+#side{position:sticky;top:0;height:100vh;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 10px 12px;overflow-y:auto}
+#side .logo{padding:0 8px 16px;border-bottom:1px solid var(--line);margin-bottom:8px}
+#side .logo svg{width:40px;height:40px;filter:drop-shadow(0 0 6px rgba(60,200,255,.35))}
+#nav{display:flex;flex-direction:column;gap:1px;padding:0;overflow:visible}
+#nav .grp{font-size:10.5px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:1.2px;padding:14px 10px 6px}
+#nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:6px;border-left:3px solid transparent;font-size:13.5px;color:var(--mut)}
+#nav button i{font-style:normal;width:16px;text-align:center;opacity:.8}
+#nav button:hover{background:var(--card);color:var(--tx)}
+#nav button.on{background:var(--card2);color:var(--tx);border-left-color:var(--acc);box-shadow:inset 0 0 0 1px var(--line)}
+#nav button.on i{color:var(--acc);opacity:1}
+.sfoot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;font-size:11px;color:var(--dim)}
+.content{min-width:0;display:flex;flex-direction:column}
+header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 22px;background:var(--bg);border-bottom:1px solid var(--line);backdrop-filter:none}
+header.top h1{font-size:17px;font-weight:650;letter-spacing:.2px}
+.burger{display:none;background:none;border:1px solid var(--line);border-radius:6px;width:38px;height:38px;cursor:pointer;color:var(--tx);font-size:17px}
+main{padding:18px 22px 40px;max-width:1500px;width:100%;margin:0}
+.view.on{animation:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;backdrop-filter:none;box-shadow:none}
+.card h3{font-size:11px;letter-spacing:1px;color:var(--mut);margin-bottom:10px}
+.chip{border-radius:6px;background:var(--card);padding:5px 10px}
+.dot.ok,.dot.bad,.dot.warn{box-shadow:none}
+.kpi .v{font-size:24px}
+.onair.live{border-color:rgba(60,200,255,.35);border-left:3px solid var(--acc);box-shadow:0 0 40px -18px rgba(60,200,255,.6)}
+.onair .tag{background:var(--warn);color:#1a0f00}.onair .tag.red{background:var(--acc2);color:#fff}
+.onair .cs{font-size:34px}
+.onair .tag{border-radius:4px;animation:none}
+.slot,.prof,.qt .q,.ptm{background:var(--card2);border-color:var(--line);border-radius:6px}
+.slot.busy{background:rgba(60,200,255,.10);border-color:rgba(60,200,255,.5)}
+.slot.mcch{background:rgba(61,99,216,.12);border-color:rgba(61,99,216,.5)}
+.prof.act{background:rgba(60,200,255,.07);border-color:rgba(60,200,255,.45)}
+input,select,textarea{background:#060e24;border-color:var(--line);border-radius:6px}
+.btn{border-radius:6px;background:var(--card2);border-color:var(--line);padding:8px 14px}
+.btn.p{background:var(--acc);color:#031026;background-image:none;font-weight:700}
+.btn.p:hover{filter:brightness(1.08)}
+.cv{background:#040917;border-radius:6px}
+.ico{border-radius:6px}
+.meter{border-radius:3px}.meter i{background:var(--acc)}
+.wave i{background:var(--acc)}
+.toast{background:var(--card2);border-radius:6px}
+.scrim{display:none}
+/* bordes de ventana en el ámbar del logo */
+:root{--edge:rgba(255,166,48,.42);--edge2:rgba(255,166,48,.22)}
+.card{border-color:var(--edge)}
+.card:hover{border-color:rgba(255,166,48,.6)}
+#side{border-right-color:var(--edge)}
+header.top{border-bottom-color:var(--edge)}
+#side .logo,.sfoot{border-color:var(--edge2)}
+.slot,.prof,.qt .q,.ptm,.cv{border-color:var(--edge2)}
+.onair.live{border-color:var(--edge)}
+.chip{border-color:var(--edge2)}
+#nav .grp{color:var(--acc)}
+#nav button{color:#e8edf7}
+#nav button i{color:#e09a45;opacity:.85}
+#nav button:hover{color:#fff;background:var(--card)}
+#nav button.on{color:#fff;font-weight:650}
+#nav button.on i{color:#ffa630}
+/* alarma de emergencia */
+#emBox{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:60;width:min(760px,calc(100vw - 24px));display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 24px);overflow-y:auto}
+#emBox[hidden]{display:none}
+.em{background:linear-gradient(135deg,#3a0610,#1c0308);border:2px solid #ff3355;border-radius:12px;padding:14px 16px;box-shadow:0 0 0 0 rgba(255,51,85,.7),0 18px 50px rgba(0,0,0,.6);animation:emPulse 1.2s infinite}
+@keyframes emPulse{0%{box-shadow:0 0 0 0 rgba(255,51,85,.65),0 18px 50px rgba(0,0,0,.6)}70%{box-shadow:0 0 0 18px rgba(255,51,85,0),0 18px 50px rgba(0,0,0,.6)}100%{box-shadow:0 0 0 0 rgba(255,51,85,0),0 18px 50px rgba(0,0,0,.6)}}
+.em .top{display:flex;align-items:center;gap:12px}
+.em .sos{flex:none;width:52px;height:52px;border-radius:50%;background:#ff3355;color:#fff;display:grid;place-items:center;font-weight:900;font-size:15px;letter-spacing:1px;animation:emBlink .6s steps(2) infinite}
+@keyframes emBlink{50%{background:#7a0a1e}}
+.em .who{flex:1;min-width:0}
+.em .who .k{font-family:var(--mono);font-size:11px;letter-spacing:2px;color:#ff8a9c}
+.em .who .c{font-size:26px;font-weight:800;color:#fff;display:flex;align-items:center;gap:8px}
+.em .who .c .flag{height:20px}
+.em .who .n{color:#ffd0d7;font-size:13.5px}
+.em .meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12.5px;color:#ffc2cc}
+.em .meta b{color:#fff;font-family:var(--mono)}
+.em .map{margin-top:10px;border-radius:8px;overflow:hidden;border:1px solid rgba(255,51,85,.5);height:220px;background:#10040a}
+.em .map iframe{width:100%;height:100%;border:0;filter:saturate(.9)}
+.em .nomap{margin-top:10px;font-size:12px;color:#ff9fb0}
+.em .act{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.em .act .btn{border-color:#ff3355}
+.em .act a.btn{text-decoration:none;color:var(--tx);display:inline-flex;align-items:center}
+.em .act .ack{background:#ff3355;color:#fff;font-weight:700;border-color:#ff3355}
+#emChip{background:#ff3355;color:#fff;border-color:#ff3355;font-weight:700;cursor:pointer;animation:emBlink .6s steps(2) infinite}
+@media(max-width:640px){.em .who .c{font-size:21px}.em .map{height:170px}}
+/* columna derecha (pantallas anchas) */
+.cwrap{display:flex;align-items:flex-start;min-width:0}
+.cwrap>main{flex:1;min-width:0}
+#rail{display:none;width:250px;flex:none;position:sticky;top:58px;padding:18px 20px 30px 0;flex-direction:column;gap:12px;max-height:calc(100vh - 58px);overflow-y:auto}
+@media(min-width:1760px){#rail{display:flex}}
+#rail .card{padding:12px 14px}
+.rclk{text-align:center}
+.rclk .t{font-family:var(--mono);font-size:34px;font-weight:700;letter-spacing:1px;color:#fff;text-shadow:0 0 18px rgba(60,200,255,.35)}
+.rclk .t small{font-size:17px;color:var(--acc);margin-left:2px}
+.rclk .d{font-size:12px;color:var(--mut);text-transform:capitalize;margin-top:2px}
+.rclk .u{display:flex;justify-content:space-between;margin-top:10px;padding-top:9px;border-top:1px solid var(--edge2);font-family:var(--mono);font-size:12px;color:var(--mut)}
+.rclk .u b{color:var(--tx)}
+.rings{display:grid;grid-template-columns:1fr 1fr;gap:10px 6px}
+.ring{display:flex;flex-direction:column;align-items:center;gap:3px}
+.ring svg{width:78px;height:78px;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:7}
+.ring .bg{stroke:rgba(255,255,255,.07)}
+.ring .fg{stroke-linecap:round;transition:stroke-dashoffset .8s ease,stroke .4s}
+.ring .w{position:relative;width:78px;height:78px}
+.ring .w span{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--mono);font-size:14px;font-weight:700;color:#fff}
+.ring .l{font-size:10.5px;color:var(--mut);letter-spacing:1px;text-transform:uppercase;font-family:var(--mono)}
+.rspark{width:100%;height:46px;display:block}
+.rrow{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--edge2);font-size:12.5px;color:var(--mut)}
+.rrow:first-of-type{border-top:0}
+.rrow{gap:10px}.rrow span{flex:none}.rrow b{font-family:var(--mono);color:var(--tx);font-weight:600;text-align:right;min-width:0}
+.rbig{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.rbig div b{display:block;font-family:var(--mono);font-size:20px;color:#fff}
+.rbig div span{font-size:10.5px;color:var(--mut)}
+#nav .ndot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);margin-left:auto}
+.lhbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.lhbar input,.lhbar select{width:auto;padding:6px 10px}
+.lhbar .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.lhbar .seg button{background:none;border:0;color:var(--mut);padding:6px 12px;cursor:pointer;font-weight:600}
+.lhbar .seg button.on{background:var(--acc);color:#031026}
+#lhTable td,#termTable td{white-space:nowrap}#termTable tr{cursor:pointer}#termTable tr:hover td{background:rgba(255,255,255,.03)}#termTable tr.sel td{background:rgba(46,230,197,.07)}
+#tmH button{background:none;border:0;color:var(--mut);padding:4px 10px;cursor:pointer;font-weight:600;font-size:12px}#tmH button.on{background:var(--acc);color:#031026}#lhTable td.wrap{white-space:normal;min-width:140px}
+#lhTable tr.live td{background:rgba(255,92,122,.08)}
+.tagx{font-size:10.5px;font-weight:700;letter-spacing:.8px;padding:2px 7px;border-radius:5px;background:rgba(59,139,255,.18);color:var(--acc2)}
+.tagx.rf{background:rgba(54,224,124,.16);color:var(--ok)}.tagx.dmr{background:rgba(180,110,255,.2);color:#c79bff}.tagx.tet{background:rgba(60,200,255,.16);color:var(--acc)}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}@media(max-width:700px){.modes{grid-template-columns:1fr}}
+.mode{border:1px solid var(--edge2);border-radius:10px;padding:12px 14px;cursor:pointer;background:var(--card);position:relative}
+.mode b{display:block;font-size:15px;color:#fff;margin-bottom:4px}.mode span{font-size:12.5px;color:var(--mut)}
+.mode.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}.mode.off{opacity:.45;cursor:not-allowed}
+.mode .now{position:absolute;top:10px;right:10px}
+.svcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.svcs .chip.ok{color:var(--ok)}.svcs .chip.bad{color:var(--bad)}
+.dmrts{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:10px}
+.slot.dmr{border-color:rgba(180,110,255,.45)}.slot.dmr.busy{background:rgba(180,110,255,.12)}
+pre.log{max-height:260px;overflow:auto;font-size:11.5px;background:rgba(0,0,0,.35);padding:10px;border-radius:8px;white-space:pre-wrap;margin-top:10px}.tagx.air{background:var(--bad);color:#fff;animation:pulse 1.2s infinite}
+.stbars{width:100%;height:170px;display:block}
+.stbars .b{fill:var(--acc);opacity:.85}.stbars .b:hover{opacity:1}
+.stbars text{fill:var(--dim);font-size:10px;font-family:var(--mono)}
+.stbars .g{stroke:var(--line)}
+.hb{display:grid;grid-template-columns:minmax(120px,1.2fr) 2fr auto;gap:10px;align-items:center;padding:7px 2px;border-bottom:1px solid var(--line)}
+.hb:last-child{border:0}.hb .who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb .tr{height:10px;border-radius:5px;background:rgba(255,255,255,.05);overflow:hidden}
+.hb .tr i{display:block;height:100%;background:var(--acc);border-radius:0 4px 4px 0}
+.hb .n{font-family:var(--mono);font-size:12px;color:var(--mut);text-align:right;white-space:nowrap}
+.split{display:flex;height:12px;border-radius:6px;overflow:hidden;gap:2px;margin:10px 0 6px}
+.split i{display:block;height:100%}
+.chip.crit{color:#fff;background:var(--bad);border-color:var(--bad);animation:pulse 1.2s infinite}
+.chip.warn{color:#1a1000;background:var(--warn);border-color:var(--warn)}
+span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:var(--bad)}
+.hlst{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.hlst .k{color:var(--mut)}.hlst .ok{color:var(--ok)}.hlst .warn{color:var(--warn)}.hlst .crit{color:var(--bad);font-weight:700}
+.tline{width:100%;height:110px;display:block;margin-top:12px}
+.chk{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 14px;margin:10px 0}
+.chk label{flex-direction:row;align-items:flex-start;gap:8px;color:var(--tx);font-size:13px}
+.chk label small{display:block;color:var(--dim);font-size:11px}
+.bksum{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px}
+.upv{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end}
+.upv .v{font-size:26px;font-weight:700;font-family:var(--mono)}
+.upv .new{color:var(--ok)}
+@media(max-width:900px){
+  body{display:block}
+  #side{position:fixed;left:0;top:0;bottom:0;width:250px;z-index:40;transform:translateX(-100%);transition:transform .2s}
+  body.nav-open #side{transform:none}
+  body.nav-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:30}
+  .burger{display:inline-block}
+  header.top{padding:8px 12px;flex-wrap:wrap}
+  header.top .chip#clock{display:none}
+  main{padding:14px 12px 40px}
+}
+@media(prefers-reduced-motion:reduce){#side{transition:none}}
+</style>
+<script src="i18n.js"></script>
+<script>
+/* Traducción del panel: el texto original está en español; se traduce al vuelo con i18n.js */
+(()=>{const I=window.EA_I18N||{langs:{es:'Español'},order:[],dict:{},pat:[]};
+  let L='es';try{const s=localStorage.getItem('ea_lang');if(s&&I.langs[s])L=s;else{const n=(navigator.language||'es').slice(0,2);if(I.langs[n])L=n}}catch(e){}
+  window.EA_LANG=L;document.documentElement.lang=L;window.TR=x=>x;if(L==='es')return;
+  const k=I.order.indexOf(L);if(k<0)return;const pats=I.pat.map(p=>[new RegExp(p[0]),p[1+k]]);
+  function one(c){const d=I.dict[c];if(d)return d[k];
+    for(const [re,rep] of pats){const m=c.match(re);if(m)return rep.replace(/\{T(\d)\}/g,(_,i)=>{const x=m[+i]||'',y=one(x);return y==null?x:y}).replace(/\$(\d)/g,(_,i)=>m[+i]??'')}
+    if(c.indexOf(' · ')>0){let ch=false;const o=c.split(' · ').map(p=>{const y=one(p);if(y!=null){ch=true;return y}return p});if(ch)return o.join(' · ')}
+    return null}
+  const tr=v=>{if(!v||!/[A-Za-zÁÉÍÓÚáéíóúñ¿]/.test(v))return v;const m=v.match(/^(\s*)([\s\S]*?)(\s*)$/),t=one(m[2]);return t==null?v:m[1]+t+m[3]};
+  window.TR=tr;const SKIP={SCRIPT:1,STYLE:1,TEXTAREA:1,PRE:1,CODE:1};
+  function walk(n){if(n.nodeType===3){const v=n.nodeValue,t=tr(v);if(t!==v)n.nodeValue=t;return}
+    if(n.nodeType!==1||n.classList.contains('notr'))return;
+    for(const a of ['placeholder','title','aria-label']){const v=n.getAttribute(a);if(v){const t=tr(v);if(t!==v)n.setAttribute(a,t)}}
+    if(SKIP[n.tagName])return;
+    for(let c=n.firstChild;c;c=c.nextSibling)walk(c)}
+  const oc=window.confirm.bind(window),oa=window.alert.bind(window);window.confirm=m=>oc(tr(m));window.alert=m=>oa(tr(m));
+  document.addEventListener('DOMContentLoaded',()=>{walk(document.body);
+    new MutationObserver(ms=>{for(const m of ms){if(m.type==='childList')m.addedNodes.forEach(walk);else if(m.type==='characterData')walk(m.target);else walk(m.target)}})
+      .observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['placeholder','title']})})})();
+</script>
+</head>
+<body>
+<aside id="side">
+  <div class="logo">
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <circle cx="32" cy="32" r="30" fill="#040a1c"/>
+      <path d="M8.5 25A24 24 0 0 1 29 8.2" stroke="#3d63d8" stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M35 8.2A24 24 0 0 1 55.6 28.5" stroke="#3cc8ff" stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M8.4 36A24 24 0 0 0 29 55.8" stroke="#3cc8ff" stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M35 55.8A24 24 0 0 0 55.6 35.5" stroke="#ffa630" stroke-width="3.4" stroke-linecap="round"/>
+      <circle cx="32" cy="32" r="18" stroke="#1b2a58"/>
+      <text x="32" y="38.5" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="17" fill="#3cc8ff">EA</text>
+    </svg>
+    <div>EA Station Multi<small id="hName">Estación TETRA + DMR</small></div>
+  </div>
+  <nav id="nav">
+    <div class="grp">Supervisión</div>
+    <button data-v="panel" class="on"><i>◉</i>Inicio</button>
+    <button data-v="terms"><i>☰</i>Terminales</button>
+    <button data-v="act"><i>≡</i>Registro</button>
+    <button data-v="lh"><i>☏</i>Last Heard</button>
+    <button data-v="st"><i>▥</i>Estadísticas</button>
+    <button data-v="rf"><i>∿</i>RF en directo</button>
+    <div class="grp">Configuración</div>
+    <button data-v="red"><i>⇄</i>Red y perfiles</button>
+    <button data-v="radio"><i>⌁</i>Radio</button>
+    <button data-v="modo"><i>◈</i>Modo y DMR</button>
+    <button data-v="adj"><i>⬡</i>Celda</button>
+    <button data-v="timers"><i>◷</i>Temporizadores</button>
+    <button data-v="nx"><i>▭</i>Pantalla Nextion</button>
+    <button data-v="svc"><i>✦</i>Servicios</button>
+    <div class="grp">Sistema</div>
+    <button data-v="sys"><i>⚙</i>Sistema</button>
+    <button data-v="wifi"><i>⌔</i>Wi-Fi</button>
+    <button data-v="upd"><i>⟳</i>Actualizar<span class="ndot" id="updDot" hidden></span></button>
+  </nav>
+  <div class="sfoot"><span class="chip demo" id="demoChip" hidden>MODO DEMO</span><div class="mono" id="sideVer">EA Station</div></div>
+</aside>
+<div class="scrim" id="scrim"></div>
+<div class="content">
+<header class="top">
+  <button class="burger" id="burger" aria-label="Menú">☰</button>
+  <h1 id="vTitle">Inicio</h1>
+  <div class="hspace"></div>
+  <span class="chip" id="profChip" title="Perfil de conexión activo">⇄ <span id="profTxt">—</span></span>
+  <span class="chip crit" id="passWarn" hidden style="cursor:pointer" title="Sistema → Contraseña del panel">⚠ Contraseña de fábrica</span>
+  <span class="chip" id="emChip" hidden title="Ver emergencias">🆘 EMERGENCIA</span>
+  <span class="chip" id="hlChip" hidden style="cursor:pointer" title="Ver en Sistema"></span>
+  <span class="chip" id="brewChip" hidden><span class="dot" id="brewDot"></span>Brew</span>
+  <span class="chip"><span class="dot" id="engDot"></span><span id="engTxt">—</span></span>
+  <select class="chip notr" id="langSel" title="Idioma" style="padding:4px 8px;cursor:pointer"></select>
+  <span class="chip mono" id="clock">--:--:--</span>
+</header>
+<div id="emBox" hidden role="alertdialog" aria-live="assertive"></div>
+<div class="cwrap">
+<main>
+<!-- PANEL -->
+<section class="view on" id="v-panel">
+  <div class="grid g4">
+    <div class="card kpi"><div class="l">Terminales online</div><div class="v" id="kOnline">0</div><div class="s" id="kSeen">0 vistos</div></div>
+    <div class="card kpi"><div class="l">Llamadas hoy</div><div class="v" id="kCalls">0</div><div class="s">grupo · RF + red</div></div>
+    <div class="card kpi"><div class="l">SDS hoy</div><div class="v" id="kSds">0</div><div class="s">mensajes de texto</div></div>
+    <div class="card kpi"><div class="l">Frecuencia DL</div><div class="v" id="kFreq" style="font-size:22px">—</div><div class="s" id="kUl">UL —</div></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card onair" id="onair"><div class="idle">Canal libre · esperando tráfico</div></div>
+    <div class="card"><h3>Actividad <span class="r hint">últimos 60 min</span></h3><svg class="spark" id="spark" preserveAspectRatio="none"></svg>
+      <div class="tgs" id="tgList" style="margin-top:10px"></div></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Timeslots <span class="r hint" id="mainCarrier"></span></h3><div class="ts" id="ts"></div><div class="dmrts" id="tsDmr" hidden></div></div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Últimos escuchados <span class="r"><a href="#lh" class="hint" style="color:var(--acc);text-decoration:none">ver todo →</a></span></h3><div class="list" id="lhShort"></div></div>
+    <div class="card"><h3>Terminales activos <span class="r"><a href="#terms" class="hint" style="color:var(--acc);text-decoration:none">ver todos →</a></span></h3><div class="list" id="termShort"></div></div>
+  </div>
+</section>
+
+<!-- TERMINALES -->
+<section class="view" id="v-terms">
+  <div class="card"><h3>Terminales <span class="r hint" id="termCount"></span></h3>
+    <div class="lhbar">
+      <span class="seg" id="tmMode"><button data-m="on">Conectados</button><button data-m="all" class="on">Todos</button></span>
+      <input id="tmQ" placeholder="Buscar indicativo, nombre, ISSI…" spellcheck="false" style="flex:1;min-width:180px">
+    </div>
+    <div style="overflow-x:auto"><table><thead><tr><th>Estado</th><th>Indicativo</th><th>Nombre</th><th>Ubicación</th><th>Señal</th><th>Primera vez</th><th>Última vez</th><th>Registros</th></tr></thead><tbody id="termTable"></tbody></table></div>
+    <div class="hint" style="margin-top:8px">Pulsa un terminal para ver su señal.</div></div>
+  <div class="card" id="tmDet" style="margin-top:14px" hidden>
+    <h3><span id="tmDetT"></span><span class="r"><span class="seg" id="tmH" style="display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden"><button data-h="24" class="on">24 h</button><button data-h="168">7 días</button><button data-h="720">30 días</button></span></span></h3>
+    <div class="grid g4" id="tmKpi"></div>
+    <svg class="tline" id="tmChart" style="height:180px" preserveAspectRatio="none"></svg>
+    <div class="hint" id="tmNote"></div>
+    <div class="bksum" style="margin-top:12px"><b>Talkgroups por aire (DGNA)</b>
+      <div class="hint" style="margin:4px 0 8px">Asigna o quita un TG al walkie sin reprogramarlo. El terminal tiene que estar conectado y admitir DGNA.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input id="dgTg" list="dgList" placeholder="TG" inputmode="numeric" style="width:120px"><datalist id="dgList"></datalist>
+        <input id="dgName" maxlength="15" placeholder="Nombre en el walkie (opcional)" style="flex:1;min-width:160px">
+        <button class="btn p" id="dgAdd">Asignar</button><button class="btn" id="dgDel">Quitar</button>
+      </div></div>
+    <div class="hint" id="tmAcc" style="margin-top:10px"></div>
+    <div class="btns">
+      <button class="btn" id="tmSds">Enviar SDS</button>
+      <button class="btn" id="tmKick">Expulsar ahora</button>
+      <button class="btn" id="tmAllow"></button>
+      <button class="btn d" id="tmBlock"></button>
+      <button class="btn d" id="tmForget">Olvidar este terminal</button>
+    </div>
+  </div>
+</section>
+
+<!-- ACTIVIDAD -->
+<section class="view" id="v-act">
+  <div class="card" id="sdsCard" style="margin-bottom:14px"><h3>Enviar SDS</h3>
+    <div class="lhbar" style="margin-bottom:8px">
+      <span class="seg" id="sdsKind"><button data-g="0" class="on">A un terminal</button><button data-g="1">A un TG</button></span>
+      <input id="sdsDest" list="sdsList" placeholder="ISSI o TG" inputmode="numeric" style="width:180px">
+      <datalist id="sdsList"></datalist>
+      <span class="hint" id="sdsWho"></span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="sdsText" maxlength="200" placeholder="Texto del mensaje" style="flex:1;min-width:220px"><button class="btn p" id="sdsSend">Enviar</button></div>
+    <div class="hint" style="margin-top:6px"><span id="sdsCnt">0</span>/200 · Se envía desde la BTS (ISSI 9999)</div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>Registro de la estación <span class="r hint" style="margin-right:8px">la voz está en Last Heard</span><span class="r"><select id="evFilter" style="padding:4px 8px"><option value="">Todo</option><option value="reg">Altas y bajas</option><option value="sds">SDS</option><option value="alert">Avisos y emergencias</option><option value="sys">Sistema</option></select></span></h3><div class="list" id="evFull" style="max-height:640px"></div></div>
+    <div class="card"><h3>Log del motor <span class="r"><button class="btn" id="logRefresh" style="padding:4px 10px">Actualizar</button></span></h3><pre class="log" id="rawlog">—</pre></div>
+  </div>
+</section>
+
+<!-- RADIO -->
+<section class="view" id="v-radio">
+  <div class="grid g2">
+    <div class="card"><h3>Frecuencias</h3>
+      <div class="form">
+        <label>Bajada DL · TX de la BTS (MHz)<input id="fDl" type="number" step="0.0125" inputmode="decimal"></label>
+        <label>Separación dúplex (MHz)<input id="fDx" type="number" step="0.1" inputmode="decimal"><span class="hint">Negativo = subida por debajo de la bajada</span></label>
+        <label>Subida UL · RX (MHz)<input id="fUl" disabled></label>
+        <label>Main carrier<input id="fMc" disabled><span class="hint" id="fDxInfo"></span></label>
+        <label id="fDxiL">Índice dúplex en SYSINFO<input id="fDxi" type="number" min="0" max="7"><span class="hint">Con dúplex no estándar: el índice que tus walkies tienen asociado a esa separación en su tabla personalizada</span></label>
+        <label>Offset de canal<select id="fOff"><option value="0">0 Hz</option><option value="6250">+6,25 kHz</option><option value="-6250">−6,25 kHz</option><option value="12500">+12,5 kHz</option></select></label>
+      </div>
+      <div class="btns"><button class="btn p" data-save="freq">Guardar y aplicar</button></div>
+    </div>
+    <div class="card"><h3>Hardware RF</h3>
+      <label class="sw"><input type="checkbox" id="rEn"><span>Radio activada</span><span class="hint">Apagada = el motor arranca sin SDR (útil para configurar)</span></label>
+      <div class="form" style="margin-top:12px">
+        <label>Dispositivo SoapySDR<input id="rDev" placeholder="driver=sx"><span class="hint">Ver con: SoapySDRUtil --find</span></label>
+        <label>Corrección PPM<input id="rPpm" type="number" step="0.1" inputmode="decimal"></label>
+        <label>Sample rate<input id="rSr" type="number" placeholder="0 = por defecto"></label>
+        <label>Antena RX<input id="rRxa" placeholder="por defecto"></label>
+        <label>Antena TX<input id="rTxa" placeholder="por defecto"></label>
+      </div>
+      <h3 style="margin-top:16px">Etapas de ganancia <span class="r"><button class="btn" id="gAdd" style="padding:4px 10px">+ Añadir</button></span></h3>
+      <div id="gList"></div>
+      <div class="btns" style="margin-top:0"><button class="btn" id="gSx" style="padding:5px 12px">Etapas SXceiver</button><button class="btn" id="gLime" style="padding:5px 12px">Etapas LimeSDR</button></div>
+      <span class="hint">SXceiver: RX lna/pga, TX dac/mixer. Sin etapas = valores por defecto del driver.</span>
+      <div class="btns"><button class="btn p" data-save="hw">Guardar y aplicar</button></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Varias celdas / varios SDR <span class="tagx" style="margin-left:6px">EXPERIMENTAL</span></h3>
+    <div class="hint">Añade más celdas, cada una con su propio SDR y su portadora. El motor las enlaza: las llamadas de grupo llegan a todas y los walkies pueden pasar de una a otra. Necesita un SDR por celda y que la celda principal tenga su <span class="mono">device</span> en Hardware RF. Viene <b>desactivado</b>.</div>
+    <label class="sw" style="margin-top:10px"><input type="checkbox" id="mcEn"><span>Activar varias celdas</span></label>
+    <div id="mcBox" style="overflow-x:auto;margin-top:8px"><table><thead><tr><th>Id</th><th>Activa</th><th>SDR (device)</th><th>DL (MHz)</th><th>Dúplex (MHz)</th><th>Colour code</th><th>Location area</th><th>PPM</th><th></th></tr></thead><tbody id="mcRows"></tbody></table>
+      <div class="hint" style="margin-top:6px">Location area vacío = la de la celda principal (los walkies cambian de celda sin registrarse). Portadoras siempre distintas. Ids del 1 al 7.</div></div>
+    <div class="btns"><button class="btn" id="mcAdd">Añadir celda</button><button class="btn p" id="mcSave">Guardar y aplicar</button></div>
+  </div>
+</section>
+
+<!-- MODO Y DMR -->
+<section class="view" id="v-modo">
+  <div class="card"><h3>Modo de radio <span class="r hint" id="mdModel"></span></h3>
+    <div class="modes" id="mdModes">
+      <div class="mode" data-mode="tetra"><b>TETRA</b><span>El SXceiver trabaja solo como BTS TETRA (lo de siempre).</span></div>
+      <div class="mode" data-mode="dmr"><b>DMR</b><span>El SXceiver hace de hotspot o repetidor DMR (MMDVM). La BTS TETRA se para.</span></div>
+      <div class="mode" data-mode="both"><b>TETRA + DMR</b><span>Los dos a la vez con el mismo SXceiver. Solo Raspberry Pi 4 o 5.</span></div>
+    </div>
+    <div class="hint" id="mdWhy" style="margin-top:10px"></div>
+    <div class="svcs" id="mdSvcs"></div>
+    <div class="btns"><button class="btn p" id="mdApply">Aplicar modo</button></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Ajustes DMR</h3>
+      <div class="form">
+        <label>Indicativo<input id="dCs" style="text-transform:uppercase" placeholder="el de la estación"></label>
+        <label>DMR ID<input id="dId" inputmode="numeric" placeholder="7 cifras"></label>
+        <label>Sufijo (opcional)<input id="dSuf" inputmode="numeric" placeholder="01-99"><span class="hint">Para tener varios hotspots con el mismo DMR ID</span></label>
+        <label>Código de color<input id="dCc" type="number" min="0" max="15"></label>
+        <label>TX de la estación (MHz)<input id="dTx" type="number" step="0.0125" inputmode="decimal"><span class="hint">Donde escuchan los walkies</span></label>
+        <label>RX de la estación (MHz)<input id="dRx" type="number" step="0.0125" inputmode="decimal"><span class="hint" id="dRxHint">Donde transmiten los walkies</span></label>
+      </div>
+      <label class="sw" style="margin-top:12px"><input type="checkbox" id="dDup"><span>Dúplex (repetidor, dos slots)</span><span class="hint" id="dDupHint">Apagado = hotspot simplex en una frecuencia (slot 2)</span></label>
+      <label class="sw"><input type="checkbox" id="dS1"><span>Slot 1 hacia la red</span></label>
+      <label class="sw"><input type="checkbox" id="dS2"><span>Slot 2 hacia la red</span></label>
+      <div class="hint" id="dBand" style="margin-top:8px"></div>
+      <h3 style="margin-top:16px">Red DMR</h3>
+      <div class="form">
+        <label>Nombre<input id="dNn" placeholder="BrandMeister"></label>
+        <label>Servidor (máster)<input id="dNh" placeholder="dirección del máster"><span class="hint">En BrandMeister: el máster de tu país (mira brandmeister.network)</span></label>
+        <label>Puerto<input id="dNp" type="number" placeholder="62031"></label>
+        <label>Contraseña<input id="dNw" type="password" autocomplete="new-password"><span class="hint">La de hotspot de tu cuenta (en BrandMeister: SelfCare → Hotspot Security)</span></label>
+      </div>
+      <details style="margin-top:12px"><summary class="hint">Avanzado</summary>
+        <div class="form" style="margin-top:10px">
+          <label>Ganancia RX (solo DMR)<input id="dRg" type="number" min="0" max="100"></label>
+          <label>Ganancia TX (solo DMR)<input id="dTg" type="number" min="0" max="100"></label>
+          <label>Nivel RX (MMDVM)<input id="dRl" type="number" min="0" max="100"></label>
+          <label>Nivel TX (MMDVM)<input id="dTl" type="number" min="0" max="100"></label>
+          <label>Nivel DMR en TX compartido<input id="dLv" type="number" step="0.05" min="0.05" max="1"><span class="hint">Solo TETRA + DMR (0-1)</span></label>
+          <label>Nivel TETRA en TX compartido<input id="dTlv" type="number" step="0.05" min="0.05" max="1"><span class="hint">Solo TETRA + DMR (0-1)</span></label>
+          <label>Retardo de marcas de slot<input id="dCd" type="number" min="-1" max="2000"><span class="hint">−1 = automático. Solo si el dúplex DMR no engancha</span></label>
+          <label>Adelanto TX del hub (bloques)<input id="dLead" type="number" min="2" max="20"></label>
+        </div>
+        <label class="sw" style="margin-top:8px"><input type="checkbox" id="dTi"><span>Invertir TX</span></label>
+        <label class="sw"><input type="checkbox" id="dRi"><span>Invertir RX</span></label>
+        <label class="sw"><input type="checkbox" id="dCw"><span>Indicativo en CW cada 10 min</span></label>
+      </details>
+      <div class="btns"><button class="btn p" id="dSave">Guardar y aplicar</button></div>
+    </div>
+    <div>
+      <div class="card"><h3>Instalación DMR <span class="r" id="mdInst"></span></h3>
+        <div class="hint">Compila en la Raspberry MMDVM-IQ, MMDVM-Host y DMRGateway (de G4KLX) y el repartidor del SXceiver (ea-sdrhub). Tarda entre 5 y 20 minutos y hace falta internet. Solo hay que hacerlo una vez.</div>
+        <div class="svcs" id="mdHave"></div>
+        <div class="btns"><button class="btn" id="mdInstall">Instalar DMR</button></div>
+        <pre class="log" id="mdLog" hidden></pre>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>Estado</h3>
+        <div id="mdHub" class="hint">—</div>
+        <div class="dmrts" id="mdSlots"></div>
+        <div class="btns"><select id="mdLogUnit"><option value="host">MMDVM-Host</option><option value="iq">MMDVM-IQ</option><option value="gw">DMRGateway</option><option value="hub">ea-sdrhub</option><option value="mqtt">mosquitto</option></select><button class="btn" id="mdLogBtn">Ver log</button></div>
+        <pre class="log" id="mdUnitLog" hidden></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- RF EN DIRECTO -->
+<section class="view" id="v-rf">
+  <div class="card" id="rfLive"><h3>Señal TX en directo <span class="r hint" id="rfLink"></span></h3>
+    <div class="grid g4 rfk">
+      <div class="kpi"><div class="l">Frecuencia central</div><div class="v sm" id="rfCf">—</div></div>
+      <div class="kpi"><div class="l">Muestreo</div><div class="v sm" id="rfSr">—</div></div>
+      <div class="kpi"><div class="l">RMS</div><div class="v sm" id="rfRms">—</div></div>
+      <div class="kpi"><div class="l">Pico</div><div class="v sm" id="rfPk">—</div></div>
+    </div>
+    <div class="grid g2" style="margin-top:14px">
+      <div><div class="hint" style="margin-bottom:6px">Espectro TX (antes del PA)</div><div class="cv"><canvas id="cvSpec"></canvas></div></div>
+      <div><div class="hint" style="margin-bottom:6px">Constelación</div><div class="cv sq"><canvas id="cvConst"></canvas></div></div>
+    </div>
+    <div class="hint" style="margin:14px 0 6px">Cascada</div><div class="cv wf"><canvas id="cvWf"></canvas></div>
+    <h3 style="margin-top:18px">Calidad de señal</h3>
+    <div class="grid g3 qt" id="rfQ"></div>
+    <h3 style="margin-top:18px">Hardware SDR</h3>
+    <div class="grid g3 qt" id="rfHw"></div>
+    <p class="hint" id="rfNone" style="margin-top:10px">Sin datos del motor todavía: aparecen cuando la radio está activada y transmitiendo.</p>
+  </div>
+</section>
+
+<!-- TEMPORIZADORES -->
+<section class="view" id="v-timers">
+  <div class="card tminfo" id="tmInfo"></div>
+  <div class="grid g2">
+    <div class="card"><h3>Llamadas y registro</h3><div id="tmCall" class="fields"></div></div>
+    <div class="card"><h3>Conexión Brew</h3><div id="tmBrew" class="fields"></div></div>
+  </div>
+  <div class="btns"><button class="btn p" data-save="timers">Guardar y aplicar</button><button class="btn" id="tmDefaults">Valores por defecto</button></div>
+</section>
+
+<!-- AJUSTES -->
+<section class="view" id="v-adj">
+  <div class="grid g2">
+    <div class="card"><h3>Celda</h3><div id="ajCell" class="fields"></div></div>
+    <div class="card"><h3>Servicios anunciados</h3><div id="ajFlags" class="fields"></div></div>
+    <div class="card"><h3>Control de acceso</h3>
+      <label>ISSI autorizados (coma)<textarea id="ajWl" rows="3" placeholder="vacío = red abierta"></textarea><span class="hint">Con lista, solo esos terminales podrán registrarse</span></label></div>
+    <div class="card"><h3>Mensaje en pantalla del terminal</h3><div id="ajHome" class="fields"></div></div>
+    <div class="card"><h3>Reselección de celda</h3><div id="ajRes" class="fields"></div></div>
+    <div class="card"><h3>Avanzado</h3>
+      <label>TOML extra (se añade al final)<textarea id="ajExtra" rows="6" spellcheck="false" placeholder="[health]&#10;enabled = true"></textarea><span class="hint">Para secciones que el panel no tiene: [health], [telegram_alerts], [recovery]…</span></label>
+      <div class="btns"><button class="btn" id="ajView">Ver config generada</button></div>
+      <pre class="log" id="ajOut" hidden></pre></div>
+  </div>
+  <div class="btns"><button class="btn p" data-save="adj">Guardar y aplicar</button></div>
+</section>
+
+<!-- RED -->
+<section class="view" id="v-red">
+  <div class="grid g2">
+    <div class="card"><h3>Perfiles de conexión <span class="r"><button class="btn" id="pNew" style="padding:5px 12px">+ Nuevo perfil</button></span></h3>
+      <div id="pList" class="plist"></div>
+      <div id="pEdit" class="pedit" hidden>
+        <h3 id="pEditTitle" style="margin-top:6px">Nuevo perfil</h3>
+        <div class="form">
+          <label>Nombre del perfil<input id="pName" placeholder="Ej. Core de pruebas"></label>
+          <label>Servidor<input id="nHost" placeholder="host o IP"></label>
+          <label>Puerto<input id="nPort" type="number"></label>
+          <label>MCC<input id="nMcc" type="number"></label>
+          <label>MNC<input id="nMnc" type="number"></label>
+          <label>Usuario (ISSI o nombre)<input id="nUser" autocomplete="off"></label>
+          <label>Contraseña<input id="nPass" type="password" autocomplete="new-password"><span class="hint">Déjala como está para no cambiarla</span></label>
+          <label>Talkgroups (coma)<input id="sTgs"></label>
+          <label class="sw" style="align-self:end"><input type="checkbox" id="nTls"><span>Conexión cifrada (TLS)</span></label>
+        </div>
+        <details class="ptm"><summary>Temporizadores propios de este perfil <span class="hint" id="ptmCount"></span></summary>
+          <p class="hint" style="margin:8px 0 12px">Deja vacío lo que quieras que use el valor común de la pestaña Temporizadores.</p>
+          <div id="ptmFields" class="fields"></div></details>
+        <div class="btns"><button class="btn p" id="pSaveAct">Guardar y conectar</button><button class="btn" id="pSave">Solo guardar</button><button class="btn" id="pCancel">Cancelar</button></div>
+      </div>
+    </div>
+    <div class="card"><h3>Estación</h3>
+      <div class="form">
+        <label>Nombre<input id="sName"></label>
+        <label>Indicativo<input id="sCs"></label>
+        <label>Ubicación<input id="sLoc"></label>
+        <label>Latitud<input id="sLat" type="number" step="any" inputmode="decimal" placeholder="37.70"></label>
+        <label>Longitud<input id="sLon" type="number" step="any" inputmode="decimal" placeholder="-5.28"></label>
+      </div>
+      <div class="btns"><button class="btn p" data-save="station">Guardar</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- PANTALLA NEXTION -->
+<section class="view" id="v-nx">
+  <div class="grid g2">
+    <div class="card"><h3>Pantalla Nextion <span class="r hint" id="nxStatus"></span></h3>
+      <label class="sw"><input type="checkbox" id="nxEn"><span>Pantalla activada</span></label>
+      <div class="form" style="margin-top:12px">
+        <label>Puerto serie<input id="nxPort"><span class="hint">GPIO de la Pi: /dev/serial0 · adaptador USB: /dev/ttyUSB0</span></label>
+        <label>Velocidad<select id="nxBaud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
+        <label>Refresco en reposo<span class="unit"><input id="nxRef" type="number" min="2" max="300"><i>s</i></span></label>
+        <label>Pantalla de voz tras el PTT<span class="unit"><input id="nxPost" type="number" min="0" max="300"><i>s</i></span></label>
+        <label>Tiempo del SDS en pantalla<span class="unit"><input id="nxSdsS" type="number" min="1" max="300"><i>s</i></span></label>
+        <label>Tiempo de la emergencia<span class="unit"><input id="nxEmS" type="number" min="1" max="600"><i>s</i></span></label>
+        <label>Caracteres por línea de SDS<input id="nxLc" type="number" min="10" max="80"></label>
+        <label>Codificación<select id="nxEnc"><option value="latin-1">Latin-1 (acentos, ñ)</option><option value="utf-8">UTF-8</option><option value="ascii">ASCII</option></select></label>
+      </div>
+      <h3 style="margin-top:18px">Probar</h3>
+      <div class="btns" style="margin-top:0"><button class="btn" data-nxt="idle">Reposo</button><button class="btn" data-nxt="call_start">Llamada</button><button class="btn" data-nxt="call_end">Fin de llamada</button><button class="btn" data-nxt="sds">SDS</button><button class="btn d" data-nxt="emergency">Emergencia</button></div>
+      <label style="margin-top:12px">Comando manual<div class="grow" style="grid-template-columns:minmax(0,1fr) auto;margin:0"><input id="nxCmd" placeholder='t0.txt="Hola"'><button class="btn" id="nxSend">Enviar</button></div></label>
+      <pre class="log" id="nxOut" hidden></pre>
+    </div>
+    <div class="card"><h3>Qué se muestra</h3>
+      <p class="hint" style="margin-bottom:12px">Un comando Nextion por línea. Usa los nombres de página y objetos de tu diseño (.tft) y estas variables:</p>
+      <div class="tgs" id="nxVars" style="margin-bottom:14px"></div>
+      <label>En reposo (se repite cada pocos segundos)<textarea id="nxIdle" rows="6" spellcheck="false"></textarea></label>
+      <label style="margin-top:10px">Al empezar una llamada o cambiar quien habla<textarea id="nxCs" rows="5" spellcheck="false"></textarea></label>
+      <label style="margin-top:10px">Durante la llamada (cada segundo)<textarea id="nxTick" rows="2" spellcheck="false"></textarea></label>
+      <label style="margin-top:10px">Al terminar la llamada<textarea id="nxCe" rows="2" spellcheck="false"></textarea></label>
+      <label style="margin-top:10px">Al recibir un SDS<textarea id="nxSds" rows="3" spellcheck="false"></textarea></label>
+      <label style="margin-top:10px">Emergencia (prioridad sobre todo)<textarea id="nxEm" rows="4" spellcheck="false"></textarea></label>
+      <label style="margin-top:10px">Al registrarse un terminal<textarea id="nxReg" rows="2" spellcheck="false" placeholder="vacío = no hace nada"></textarea></label>
+    </div>
+  </div>
+  <div class="btns"><button class="btn p" data-save="nx">Guardar pantalla</button><button class="btn" id="nxTpl">Plantilla EA8DLF</button></div>
+</section>
+
+<!-- LAST HEARD -->
+<section class="view" id="v-lh">
+  <div class="card"><h3>Last Heard <span class="r hint" id="lhInfo"></span></h3>
+    <div class="lhbar">
+      <span class="seg"><button data-lhm="0" class="on">Todas</button><button data-lhm="1">Una por indicativo</button></span>
+      <select id="lhTg"><option value="">Todos los TG</option></select>
+      <select id="lhSrc"><option value="">RF y red</option><option value="rf">Solo RF</option><option value="red">Solo red</option></select>
+      <select id="lhMode"><option value="">TETRA y DMR</option><option value="tetra">Solo TETRA</option><option value="dmr">Solo DMR</option></select>
+      <input id="lhQ" placeholder="Buscar indicativo, nombre, ciudad…" spellcheck="false" style="flex:1;min-width:180px">
+    </div>
+    <div style="overflow-x:auto"><table><thead><tr><th>Hora</th><th>Indicativo</th><th>Nombre</th><th>Ubicación</th><th>TG</th><th>Duración</th><th>Origen</th><th id="lhCntH" hidden>Pases</th></tr></thead><tbody id="lhTable"></tbody></table></div>
+    <div class="hint" id="lhEmpty" style="margin-top:10px"></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Historial</h3>
+    <div class="form"><label>Guardar los últimos (días)<input id="lhDays" type="number" min="1" max="3650"></label></div>
+    <div class="btns"><button class="btn p" id="lhSave">Guardar</button><button class="btn d" id="lhClear">Borrar historial</button></div>
+  </div>
+</section>
+
+<!-- ESTADÍSTICAS -->
+<section class="view" id="v-st">
+  <div class="lhbar"><span class="seg" id="stPer"><button data-p="hoy">Hoy</button><button data-p="7d" class="on">7 días</button><button data-p="30d">30 días</button><button data-p="todo">Todo</button></span><span class="hint" id="stInfo"></span></div>
+  <div class="grid g4">
+    <div class="card kpi"><div class="l">Pases</div><div class="v" id="stN">0</div><div class="s" id="stAvg">—</div></div>
+    <div class="card kpi"><div class="l">Tiempo hablado</div><div class="v" id="stT">0</div><div class="s" id="stLong">—</div></div>
+    <div class="card kpi"><div class="l">Indicativos</div><div class="v" id="stU">0</div><div class="s" id="stC">—</div></div>
+    <div class="card kpi"><div class="l">RF / red</div><div class="v" id="stRf" style="font-size:22px">—</div><div class="split" id="stSplit"></div><div class="s" id="stRfS"></div></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Pases por hora <span class="r hint">hora local</span></h3><svg class="stbars" id="stHours" preserveAspectRatio="none"></svg></div>
+    <div class="card"><h3>Pases por día</h3><svg class="stbars" id="stDays" preserveAspectRatio="none"></svg></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Quién habla más <span class="r hint">pases · tiempo</span></h3><div id="stTop"></div></div>
+    <div class="card"><h3>Talkgroups</h3><div id="stTg"></div>
+      <h3 style="margin-top:18px">Países</h3><div id="stCountry"></div></div>
+  </div>
+</section>
+
+<!-- SERVICIOS -->
+<section class="view" id="v-svc">
+  <div class="hint" style="margin-bottom:12px">Funciones extra del motor de radio. Todas vienen apagadas; al guardar se aplican en caliente si el motor puede.</div>
+  <div class="grid g2">
+    <div class="card"><h3>Control remoto desde el walkie (U-STATUS)</h3>
+      <div class="hint">Un walkie autorizado manda un <b>mensaje de estado</b> al ISSI <b>9999</b> y la BTS hace la acción. Las de IP, temperatura e información responden con un SDS al walkie. Programa en el walkie esos códigos de estado (CPS → Servicios de datos → Lista de ID de estado), dentro del rango de estados de tu walkie (en Motorola suele ser 32768–61439).</div>
+      <div class="fields" id="svUs"></div>
+      <table style="margin-top:8px"><thead><tr><th>Código de estado</th><th>Acción</th><th></th></tr></thead><tbody id="svUsCmds"></tbody></table>
+      <div class="btns"><button class="btn" id="svUsAdd">Añadir orden</button><button class="btn p" data-svsave="ustatus">Guardar</button></div>
+    </div>
+    <div class="card"><h3>Órdenes por SDS desde el walkie</h3>
+      <div class="hint">Un walkie autorizado manda un <b>SDS de texto</b> al ISSI <b>9999</b> y la BTS responde con otro SDS:</div>
+      <div class="hlst" style="margin:8px 0"><span class="k mono">PERFILES</span><span>lista numerada de perfiles (marca el activo)</span>
+        <span class="k mono">PERFIL 2</span><span>cambia al perfil 2 (o <span class="mono">PERFIL nombre</span>); avisa al conectar</span>
+        <span class="k mono">ESTADO</span><span>perfil, Brew, temperatura, IP y terminales</span><span class="k mono">AYUDA</span><span>lista de órdenes</span></div>
+      <div class="hint">Guárdalos en el walkie como mensajes predefinidos. Al cambiar de perfil la BTS se reconecta y el walkie tarda unos segundos en volver.</div>
+      <div class="fields" id="svCmd"></div>
+      <div class="btns"><button class="btn p" data-svsave="sdscmd">Guardar</button></div>
+    </div>
+    <div class="card"><h3>Meteo: METAR</h3>
+      <div class="hint">Desde el walkie se manda un SDS al ISSI del servicio: <span class="mono">METAR LEBA</span> (parte de un aeropuerto por su código ICAO) o <span class="mono">WX Sevilla</span> (tiempo actual de una localidad). Tiene que empezar por METAR o WX; si no, no contesta. También puede enviar un METAR de forma periódica a un TG.</div>
+      <div class="fields" id="svWx"></div>
+      <div class="btns"><button class="btn p" data-svsave="wx">Guardar</button></div>
+    </div>
+    <div class="card"><h3>Meteo: estación APRS (aprs.fi)</h3>
+      <div class="hint">SDS <span class="mono">APRSWX INDICATIVO</span> al ISSI del servicio METAR y responde con el tiempo de esa estación APRS. Necesita una clave API gratuita de aprs.fi (Mi cuenta → API keys) y el servicio METAR activado (se activa solo).</div>
+      <div class="fields" id="svAprs"></div>
+      <div class="btns"><button class="btn p" data-svsave="aprs_wx">Guardar</button></div>
+    </div>
+    <div class="card"><h3>DAPNET (avisos de buscapersonas)</h3>
+      <div class="hint">Recoge los mensajes DAPNET (hampager.de) y los reenvía como SDS a un terminal o TG.</div>
+      <div class="fields" id="svDap"></div>
+      <div class="btns"><button class="btn p" data-svsave="dapnet">Guardar</button></div>
+    </div>
+    <div class="card"><h3>GeoAlarm</h3>
+      <div class="hint">Si un walkie que manda su posición GPS (LIP) entra en el radio indicado alrededor de la BTS, avisa con un SDS. Solo sirve con terminales que envían posición.</div>
+      <div class="fields" id="svGeo"></div>
+      <div class="btns"><button class="btn" id="svGeoHere">Usar la ubicación de la estación</button><button class="btn p" data-svsave="geoalarm">Guardar</button></div>
+    </div>
+    <div class="card"><h3>Pasarela SIP (Asterisk)</h3>
+      <div class="hint">Llamar desde el walkie a extensiones de una centralita Asterisk. <b class="warn">Necesita el motor compilado con <span class="mono">--features asterisk</span></b>; con el motor normal la sección se acepta pero no hace nada.</div>
+      <div class="fields" id="svSip"></div>
+      <div class="btns"><button class="btn p" data-svsave="sip">Guardar</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- WI-FI -->
+<section class="view" id="v-wifi">
+  <div class="grid g2">
+    <div class="card"><h3>Conexión actual</h3><div class="hlst" id="wfSt"><span class="k">Estado</span><span>Cargando…</span></div>
+      <div class="btns"><button class="btn" id="wfRadio" hidden>Activar Wi-Fi (país ES)</button></div>
+      <div class="hint" id="wfMsg" style="margin-top:8px"></div></div>
+    <div class="card"><h3>Redes guardadas</h3><div class="list" id="wfSaved"></div></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Redes disponibles <span class="r"><button class="btn" id="wfScan" style="padding:4px 10px">Buscar redes</button></span></h3>
+    <div class="list" id="wfList"><div class="hint">Pulsa «Buscar redes»</div></div>
+    <div id="wfJoin" class="bksum" hidden>
+      <b id="wfJoinT"></b>
+      <div class="form" style="margin-top:8px">
+        <label>Nombre de la red (SSID)<input id="wfSsid" spellcheck="false" maxlength="32"></label>
+        <label>Clave<input id="wfPass" type="password" autocomplete="new-password" maxlength="63"></label>
+      </div>
+      <label style="flex-direction:row;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="wfHidden">Red oculta</label>
+      <div class="hint" style="margin-top:8px;color:var(--warn)">Si estás entrando al panel por la Wi-Fi, al cambiar de red perderás la conexión un momento. Búscala luego en la otra red (eastation.local) o por Tailscale. Si no conecta, vuelve sola a la red anterior.</div>
+      <div class="btns"><button class="btn p" id="wfGo">Conectar</button><button class="btn" id="wfCancel">Cancelar</button></div>
+    </div>
+    <div class="btns"><button class="btn" id="wfOther">Conectar a una red oculta…</button></div>
+  </div>
+</section>
+
+<!-- ACTUALIZAR -->
+<section class="view" id="v-upd">
+  <div class="grid g2">
+    <div class="card"><h3>Versión <span class="r hint" id="upSt"></span></h3>
+      <div class="upv">
+        <div><div class="hint">Instalada</div><div class="v" id="upLocal">—</div><div class="hint mono" id="upLsha"></div></div>
+        <div><div class="hint">En GitHub</div><div class="v" id="upRemote">—</div><div class="hint mono" id="upRsha"></div></div>
+      </div>
+      <div class="hint" id="upMsg" style="margin-top:12px"></div>
+      <div class="btns">
+        <button class="btn" id="upCheck">Buscar actualización</button>
+        <button class="btn p" id="upInstall" disabled>Instalar</button>
+        <button class="btn d" id="upBack" hidden>Volver a la anterior</button>
+      </div>
+      <div class="hint" style="margin-top:12px">Actualiza el panel y el daemon. El motor radio y tu configuración no se tocan. Antes de instalar se guarda una copia para poder volver atrás.</div>
+    </div>
+    <div class="card"><h3>Últimos cambios</h3><div class="list" id="upLog"><div class="hint">Pulsa «Buscar actualización»</div></div></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Origen</h3>
+    <div class="form">
+      <label>Repositorio de GitHub<input id="upRepo" spellcheck="false" placeholder="usuario/proyecto"></label>
+      <label>Rama<input id="upBranch" spellcheck="false" placeholder="main"></label>
+    </div>
+    <label style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" id="upAuto">Comprobar sola cada 12 horas</label>
+    <div class="btns"><button class="btn p" id="upSave">Guardar</button></div>
+  </div>
+</section>
+
+<!-- SISTEMA -->
+<section class="view" id="v-sys">
+  <div class="grid g3">
+    <div class="card"><h3>Hardware</h3><div id="hw" class="list"></div></div>
+    <div class="card"><h3>Recursos</h3>
+      <div class="l hint">CPU</div><div class="meter" id="mCpu"><i></i></div><div class="hint mono" id="tCpu"></div>
+      <div class="l hint" style="margin-top:10px">RAM</div><div class="meter" id="mMem"><i></i></div><div class="hint mono" id="tMem"></div>
+      <div class="l hint" style="margin-top:10px">Disco</div><div class="meter" id="mDisk"><i></i></div><div class="hint mono" id="tDisk"></div>
+      <div class="l hint" style="margin-top:10px">Temperatura</div><div class="meter" id="mTemp"><i></i></div><div class="hint mono" id="tTemp"></div>
+    </div>
+    <div class="card"><h3>Control</h3>
+      <div class="btns" style="margin-top:0">
+        <button class="btn" data-svc="start">Arrancar BTS</button>
+        <button class="btn" data-svc="restart">Reiniciar BTS</button>
+        <button class="btn d" data-svc="stop" title="Para la radio; el panel sigue funcionando">Suspender BTS</button>
+      </div>
+      <div class="btns"><button class="btn d" id="reboot">Reiniciar Raspberry</button><button class="btn d" id="poweroff">Apagar Raspberry</button></div>
+      <div class="btns"><button class="btn" id="wizBtn">Abrir el asistente de puesta en marcha</button></div>
+      <h3 style="margin-top:18px">Contraseña del panel</h3>
+      <label>Nueva contraseña<input id="newPass" type="password" autocomplete="new-password"></label>
+      <div class="btns"><button class="btn" id="setPass">Cambiar</button></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Alimentación y temperatura <span class="r hint" id="hlRaw"></span></h3>
+    <div class="grid g2">
+      <div>
+        <div class="hlst" id="hlSt"></div>
+        <svg class="tline" id="hlTemps" preserveAspectRatio="none"></svg>
+        <div class="hint">Temperatura de la última hora (una muestra cada 30 s)</div>
+      </div>
+      <div>
+        <div class="hint" style="margin-bottom:10px">La tensión baja la detecta la propia Raspberry (por debajo de unos 4,63 V). Si aparece al emitir, la fuente o el cable se quedan cortos con el SXceiver.</div>
+        <div class="form">
+          <label>Aviso de temperatura (°C)<input id="hlW" type="number" min="40" max="90"></label>
+          <label>Temperatura crítica (°C)<input id="hlC" type="number" min="40" max="90"></label>
+        </div>
+        <div class="btns"><button class="btn p" id="hlSave">Guardar</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>Tarjeta SD <span class="r hint" id="sdDev"></span></h3>
+      <div class="hlst" id="sdSt"></div>
+      <div class="hint" style="margin-top:10px">El límite deja los logs en 50 MB y 2 semanas. Con log2ram los logs se escriben en RAM y se pasan a la SD una vez al día, así la tarjeta dura mucho más.</div>
+      <div class="btns"><button class="btn" id="sdJd">Limitar los logs</button><button class="btn p" id="sdL2r">Instalar log2ram</button></div>
+    </div>
+    <div class="card"><h3>Watchdog</h3>
+      <div class="hlst" id="wdSt"></div>
+      <div class="hint" style="margin-top:10px">El chip de la Raspberry vigila el sistema: si se cuelga y deja de responder 15 segundos, la reinicia sola. No afecta al funcionamiento normal.</div>
+      <div class="btns"><button class="btn p" id="wdOn">Activar watchdog</button><button class="btn d" id="wdOff" hidden>Desactivar</button></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Copia de seguridad</h3>
+    <div class="grid g2">
+      <div>
+        <div class="hint">Descarga toda la configuración (estación, perfiles de red, radio, celda, temporizadores, Nextion, usuarios y patrones) en un fichero. Sirve de copia o para pasarla a otra Raspberry.</div>
+        <div class="hint" style="margin-top:6px;color:var(--warn)">Incluye las claves de los servidores Brew y de las redes Wi-Fi: guárdalo en un sitio seguro y no lo subas a GitHub.</div>
+        <div class="btns"><button class="btn p" id="bkExp">Exportar configuración</button></div>
+      </div>
+      <div>
+        <label>Importar desde un fichero<input type="file" id="bkFile" accept=".json,application/json"></label>
+        <div id="bkSum" hidden>
+          <div class="bksum" id="bkInfo"></div>
+          <div class="chk" id="bkParts"></div>
+          <div class="btns"><button class="btn p" id="bkImp">Importar y aplicar</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Base de datos DMR ID <span class="r hint" id="ridSt"></span></h3>
+    <div class="hint" style="margin-bottom:10px">Pone bandera, nombre y ciudad a quien habla, buscando su ISSI (DMR ID) en una lista descargada. Los datos de <span class="mono">/etc/eastation/users.csv</span> tienen prioridad.</div>
+    <div class="form">
+      <label>URL del CSV<input id="ridUrl" spellcheck="false"></label>
+      <label>Actualizar cada (horas)<input id="ridH" type="number" min="1" max="720"></label>
+    </div>
+    <label style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" id="ridEn">Activada</label>
+    <div class="btns"><button class="btn p" id="ridSave">Guardar</button><button class="btn" id="ridUpd">Actualizar ahora</button></div>
+  </div>
+</section>
+</main>
+<aside id="rail" aria-label="Resumen">
+  <div class="card rclk"><div class="t" id="rT">--:--<small>--</small></div><div class="d" id="rD">—</div>
+    <div class="u"><span>UTC</span><b id="rU">--:--</b></div></div>
+  <div class="card"><h3>Raspberry Pi</h3><div class="rings" id="rRings"></div></div>
+  <div class="card"><h3>Temperatura · 1 h</h3><svg class="rspark" id="rSpark" viewBox="0 0 220 46" preserveAspectRatio="none"></svg>
+    <div class="rrow"><span>Ahora</span><b id="rTn">—</b></div><div class="rrow"><span>Máxima</span><b id="rTx">—</b></div></div>
+  <div class="card"><h3>Hoy</h3><div class="rbig"><div><b id="rCa">0</b><span>llamadas</span></div><div><b id="rSd">0</b><span>SDS</span></div><div><b id="rOn">0</b><span>online</span></div></div></div>
+  <div class="card"><h3>Estación</h3>
+    <div class="rrow"><span>Alimentación</span><b id="rPw">—</b></div>
+    <div class="rrow"><span>Tensión núcleo</span><b id="rV">—</b></div>
+    <div class="rrow"><span>Panel activo</span><b id="rUp">—</b></div>
+    <div class="rrow"><span>Perfil</span><b id="rPf">—</b></div></div>
+</aside>
+</div>
+</div>
+
+<div class="modal" id="wiz"><div class="card" style="width:min(640px,94vw);max-height:92vh;overflow:auto">
+  <h3>Asistente de puesta en marcha <span class="r hint" id="wzStep"></span></h3>
+  <div id="wzBody"></div>
+  <div class="hint" id="wzErr" style="color:var(--bad);margin-top:8px"></div>
+  <div class="btns"><button class="btn" id="wzBack">Atrás</button><button class="btn p" id="wzNext">Siguiente</button><span style="flex:1"></span><button class="btn" id="wzSkip" style="opacity:.7">Hacerlo más tarde</button></div>
+</div></div>
+<div class="modal" id="login"><div class="card"><h3>Acceso administrador</h3>
+  <label>Usuario<input id="lUser" value="admin"></label>
+  <label style="margin-top:10px">Contraseña<input id="lPass" type="password"></label>
+  <div class="btns"><button class="btn p" id="lOk">Entrar</button><button class="btn" id="lCancel">Cancelar</button></div></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(()=>{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+let EVER_OK=false, FAILS=0, ST=null, CFG=null, DEMO=false, AUTH=sessionStorageGet('ea_auth'), pending=null;
+function sessionStorageGet(k){try{return sessionStorage.getItem(k)}catch(e){return null}}
+function sessionStorageSet(k,v){try{sessionStorage.setItem(k,v)}catch(e){}}
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtT=t=>new Date(t*1000).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const ago=t=>{const s=Date.now()/1000-t;return s<60?Math.floor(s)+' s':s<3600?Math.floor(s/60)+' min':s<86400?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
+const mhz=hz=>(hz/1e6).toFixed(4);
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)}
+
+/* navegación */
+function go(v,push){const b=$(`#nav [data-v="${v}"]`);if(!b)return;
+  $$('#nav [data-v]').forEach(x=>x.classList.toggle('on',x===b));
+  $$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));
+  $('#vTitle').textContent=b.textContent.replace(/^\W+/,'').trim();document.body.classList.remove('nav-open');
+  if(push!==false){try{history.replaceState(null,'','#'+v)}catch(e){}}
+  if(v==='act')loadLog();
+  const L={lh:lhLoad,st:stLoad,upd:upLoad,wifi:()=>wfLoad(),svc:svFill,modo:mdLoad}[v];if(L)setTimeout(L,0);   // datos de la pestaña al entrar (también desde enlaces #)
+  window.scrollTo(0,0)}
+$$('#nav [data-v]').forEach(b=>b.onclick=()=>go(b.dataset.v));
+$('#burger').onclick=()=>document.body.classList.toggle('nav-open');$('#scrim').onclick=()=>document.body.classList.remove('nav-open');
+window.addEventListener('hashchange',()=>go(location.hash.slice(1),false));
+if(location.hash.length>1)go(location.hash.slice(1),false);
+setInterval(()=>$('#clock').textContent=new Date().toLocaleTimeString('es-ES'),1000);
+/* ---- modo de radio y DMR ---- */
+const dmrLive=()=>Object.entries((ST&&ST.dmr)||{}).filter(([n,s])=>s).map(([n,s])=>({...s,ts:n,mode:'dmr'}));
+let MD=null,MDsel=null,MDt=null;
+async function mdLoad(){
+  if(DEMO){MD={mode:MODE(),installed:{'MMDVM-IQ':true,'MMDVM-Host':true,DMRGateway:true,'ea-sdrhub':true,eahub_module:true,mosquitto:true},
+    units:MODE()==='tetra'?{engine:'active',hub:'inactive',iq:'inactive',host:'inactive',gw:'inactive',mqtt:'active'}:{engine:MODE()==='dmr'?'inactive':'active',hub:MODE()==='both'?'active':'inactive',iq:'active',host:'active',gw:'active',mqtt:'active'},hub:MODE()==='both'?{fs:600000,engine_connected:true,tx_late:0,dev_rx_errors:0,dev_tx_errors:0,dmr:{modem:true,tx:false}}:null,simultaneous:{ok:true,model:'Raspberry Pi 4 Model B (demo)'},install:null,slots:{},errors:[]}}
+  else{try{MD=await(await fetch('api/dmr')).json()}catch(e){return}}
+  if(MDsel===null)MDsel=MD.mode;mdRender();mdFill();
+  clearTimeout(MDt);if($('#v-modo').classList.contains('on'))MDt=setTimeout(mdLoad,(MD.install&&MD.install.busy)?2000:5000)}
+function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
+  $('#mdModel').textContent=sim.model||'';
+  $$('#mdModes .mode').forEach(m=>{const k=m.dataset.mode,off=k==='both'&&!sim.ok;
+    m.classList.toggle('on',k===MDsel);m.classList.toggle('off',off);
+    const now=m.querySelector('.now');if(now)now.remove();
+    if(k===MD.mode)m.insertAdjacentHTML('beforeend','<span class="tagx rf now">ACTIVO</span>')});
+  const why=[];if(!sim.ok)why.push('TETRA + DMR a la vez necesita una Raspberry Pi 4 o 5; esta es: '+(sim.model||'desconocida')+'.');
+  if(MDsel!=='tetra'&&MD.errors&&MD.errors.length&&MDsel===MD.mode)why.push('Falta: '+MD.errors.join('; '));
+  if(MDsel==='both')why.push('Con TETRA + DMR el SXceiver reparte su banda de 600 kHz: DMR tiene que ir a menos de 250 kHz de las frecuencias TETRA, y la potencia de TX se comparte entre las dos señales.');
+  $('#mdWhy').textContent=why.join(' ');
+  const U=MD.units||{},nm={engine:'BTS TETRA',hub:'ea-sdrhub',iq:'MMDVM-IQ',host:'MMDVM-Host',gw:'DMRGateway',mqtt:'mosquitto'};
+  $('#mdSvcs').innerHTML=Object.entries(nm).map(([k,n])=>`<span class="chip ${U[k]==='active'?'ok':(U[k]==='failed'?'bad':'')}">${U[k]==='active'?'●':'○'} ${n}</span>`).join('');
+  const H=MD.installed||{},hv={'MMDVM-IQ':'MMDVM-IQ','MMDVM-Host':'MMDVM-Host',DMRGateway:'DMRGateway','ea-sdrhub':'ea-sdrhub',eahub_module:'módulo eahub',mosquitto:'mosquitto'};
+  $('#mdHave').innerHTML=Object.entries(hv).map(([k,n])=>`<span class="chip ${H[k]?'ok':''}">${H[k]?'✓':'✗'} ${n}</span>`).join('');
+  const all=Object.keys(hv).every(k=>H[k]),I=MD.install||{};
+  $('#mdInst').innerHTML=I.busy?'<span class="tagx air">INSTALANDO</span>':all?'<span class="tagx rf">INSTALADO</span>':'<span class="tagx">SIN INSTALAR</span>';
+  $('#mdInstall').textContent=all?'Reinstalar / actualizar DMR':'Instalar DMR';$('#mdInstall').disabled=!!I.busy;
+  $('#mdLog').hidden=!(I.busy||I.log);$('#mdLog').textContent=(I.log||'')+(I.result&&!I.busy?'\n→ '+I.result:'');
+  if(I.busy)$('#mdLog').scrollTop=1e9;
+  const h=MD.hub;$('#mdHub').innerHTML=h?`SXceiver repartido: ${(h.fs/1000).toFixed(0)} kS/s · motor TETRA ${h.engine_connected?'<b style="color:var(--ok)">conectado</b>':'<b style="color:var(--bad)">sin conectar</b>'} · TX tarde ${h.tx_late} · errores SDR ${h.dev_rx_errors+h.dev_tx_errors}`+(h.dmr?` · DMR ${h.dmr.modem?'<b style="color:var(--ok)">MMDVM-IQ conectado</b>':'<b style="color:var(--bad)">sin MMDVM-IQ</b>'}${h.dmr.tx?' · <span class="tagx air">TX</span>':''}`:''):(MD.mode==='both'?'ea-sdrhub no responde':'—');
+  $('#mdSlots').innerHTML=MD.mode==='tetra'?'':[1,2].map(n=>{const s=(ST&&ST.dmr||{})[n];return s?`<div class="slot dmr busy"><div class="n">DMR TS${n}</div><div class="u">${flag(s)}${esc(s.callsign)}</div><div class="x">${/^PC /.test(s.gssi)?esc(s.gssi):'TG '+esc(s.gssi)}</div></div>`:`<div class="slot dmr"><div class="n">DMR TS${n}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('');
+  mdBand()}
+function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill._d=1;const d=c.dmr;
+  $('#dCs').value=d.callsign||'';$('#dCs').placeholder=c.station.callsign||'';$('#dId').value=d.dmr_id||'';$('#dSuf').value=d.suffix||'';$('#dCc').value=d.colour_code??1;
+  $('#dTx').value=mhz(d.tx_freq_hz);$('#dRx').value=mhz(d.rx_freq_hz);$('#dDup').checked=!!d.duplex;$('#dS1').checked=d.slot1!==false;$('#dS2').checked=d.slot2!==false;
+  const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';
+  $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
+  $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;mdBand()}
+function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='both',dl=c.rf.dl_freq_hz,ul=dl+c.rf.duplex_hz;
+  $('#dDup').disabled=both;if(both)$('#dDup').checked=true;
+  const dup=$('#dDup').checked;$('#dRx').disabled=!dup;if(!dup)$('#dRx').value=$('#dTx').value;
+  $('#dDupHint').textContent=both?'Con TETRA + DMR siempre dúplex: los walkies DMR van en modo repetidor':'Apagado = hotspot simplex en una frecuencia (slot 2)';
+  if(!both){$('#dBand').textContent='';return}
+  const tx=parseFloat($('#dTx').value)*1e6,rx=parseFloat($('#dRx').value)*1e6,ok=(f,c)=>Math.abs(f-c)<=252000&&Math.abs(f-c)>=25000;
+  $('#dBand').innerHTML=`TX DMR permitido: ${mhz(dl-252000)}–${mhz(dl+252000)} MHz (sin pisar ${mhz(dl)}) ${ok(tx,dl)?'✓':'<b style="color:var(--bad)">✗</b>'}<br>RX DMR permitido: ${mhz(ul-252000)}–${mhz(ul+252000)} MHz (sin pisar ${mhz(ul)}) ${ok(rx,ul)?'✓':'<b style="color:var(--bad)">✗</b>'}`}
+$$('#mdModes .mode').forEach(m=>m.onclick=()=>{if(m.classList.contains('off'))return;MDsel=m.dataset.mode;mdRender()});
+['#dTx','#dRx','#dDup'].forEach(id=>$(id).addEventListener('input',mdBand));$('#dDup').addEventListener('change',mdBand);
+$('#mdApply').onclick=async()=>{if(!MDsel)return;
+  const lbl={tetra:'TETRA',dmr:'DMR',both:'TETRA + DMR'}[MDsel];
+  if(!confirmBox('¿Cambiar el modo de radio a '+lbl+'? La radio se corta unos segundos.'))return;
+  $('#mdApply').disabled=true;toast('Cambiando de modo…');
+  const ok=await post('api/dmr/mode',{mode:MDsel});$('#mdApply').disabled=false;
+  if(ok&&CFG){CFG.radio=CFG.radio||{};CFG.radio.mode=MDsel}fetchState();mdLoad()};
+$('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId').value,suffix:$('#dSuf').value,colour_code:$('#dCc').value,
+  tx_mhz:$('#dTx').value,rx_mhz:$('#dDup').checked?$('#dRx').value:$('#dTx').value,duplex:$('#dDup').checked,slot1:$('#dS1').checked,slot2:$('#dS2').checked,
+  rx_gain:$('#dRg').value,tx_gain:$('#dTg').value,rx_level:$('#dRl').value,tx_level:$('#dTl').value,level:$('#dLv').value,tetra_level:$('#dTlv').value,
+  control_delay:$('#dCd').value,hub_lead_blocks:$('#dLead').value,tx_invert:$('#dTi').checked,rx_invert:$('#dRi').checked,cw_id:$('#dCw').checked,
+  network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value}};
+  if(await post('api/dmr/config',b)){mdFill._d=0;CFG=null;await fetchState();mdLoad()}};
+$('#mdInstall').onclick=async()=>{if(!confirmBox('¿Instalar la parte DMR? Tarda entre 5 y 20 minutos y necesita internet. La BTS sigue funcionando mientras tanto.'))return;
+  await post('api/dmr/install',{});setTimeout(mdLoad,1500)};
+$('#mdLogBtn').onclick=async()=>{const o=$('#mdUnitLog');o.hidden=false;if(DEMO){o.textContent='En la Raspberry aquí verás el log del servicio.';return}
+  try{const j=await(await fetch('api/dmr/log?unit='+$('#mdLogUnit').value)).json();o.textContent=(j.lines||[]).join('\n')||'(vacío)';o.scrollTop=1e9}catch(e){o.textContent='Error al leer el log'}};
+/* ---- alarma de emergencia ---- */
+let EM_MUTE=new Set(),EM_HIDE=new Set(),EM_AC=null,EM_TIMER=null,EM_KEY='';
+function emBeep(){try{EM_AC=EM_AC||new (window.AudioContext||window.webkitAudioContext)();const t=EM_AC.currentTime;
+  [0,.28].forEach((d,i)=>{const o=EM_AC.createOscillator(),g=EM_AC.createGain();o.type='square';o.frequency.setValueAtTime(i?660:990,t+d);
+    g.gain.setValueAtTime(0,t+d);g.gain.linearRampToValueAtTime(.18,t+d+.02);g.gain.linearRampToValueAtTime(0,t+d+.24);o.connect(g).connect(EM_AC.destination);o.start(t+d);o.stop(t+d+.26)})}catch(e){}}
+function emSound(on){if(on&&!EM_TIMER){emBeep();EM_TIMER=setInterval(emBeep,1500)}else if(!on&&EM_TIMER){clearInterval(EM_TIMER);EM_TIMER=null}}
+function emRender(){const L=(ST&&ST.emergencies)||[],box=$('#emBox');
+  $('#emChip').hidden=!L.length;
+  const vis=L.filter(e=>!EM_HIDE.has(e.issi));
+  emSound(L.some(e=>!EM_MUTE.has(e.issi)));
+  const key=JSON.stringify(vis.map(e=>[e.issi,e.kind,e.lat,e.lon,EM_MUTE.has(e.issi)]));
+  if(key===EM_KEY){vis.forEach(e=>{const x=$('#emT'+e.issi);if(x)x.textContent=ago(e.since)});return}
+  EM_KEY=key;box.hidden=!vis.length;
+  box.innerHTML=vis.map(e=>{const pos=e.lat!=null,ll=pos?(+e.lat).toFixed(5)+', '+(+e.lon).toFixed(5):'',d=.006;
+    const map=pos?`<div class="map"><iframe loading="lazy" referrerpolicy="no-referrer" src="https://www.openstreetmap.org/export/embed.html?bbox=${e.lon-d},${e.lat-d*.6},${+e.lon+d},${+e.lat+d*.6}&layer=mapnik&marker=${e.lat},${e.lon}"></iframe></div>`
+      :'<div class="nomap">Sin posición GPS: el walkie no ha mandado ubicación (LIP) a esta BTS.</div>';
+    return `<div class="em"><div class="top"><div class="sos">SOS</div><div class="who"><div class="k">${e.kind==='llamada'?'LLAMADA DE EMERGENCIA':'EMERGENCIA'}</div>
+      <div class="c">${flag(e)}${esc(e.callsign||e.issi)}</div><div class="n">${esc([e.name,e.city||e.region,e.country].filter(Boolean).join(' · '))}</div></div></div>
+      <div class="meta"><span>ISSI <b>${esc(e.issi)}</b></span>${e.dst?`<span>Destino <b>${esc(e.dst)}</b></span>`:''}<span>Hace <b id="emT${esc(e.issi)}">${ago(e.since)}</b></span>${pos?`<span>Posición <b>${ll}</b>${e.pos_t?' · '+ago(e.pos_t):''}</span>`:''}</div>
+      ${map}<div class="act"><button class="btn ack" data-emack="${esc(e.issi)}">✓ Atender</button>
+      <button class="btn" data-emmute="${esc(e.issi)}">${EM_MUTE.has(e.issi)?'🔔 Sonido':'🔇 Silenciar'}</button>
+      ${pos?`<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${e.lat},${e.lon}">📍 Abrir mapa</a>`:''}
+      <button class="btn" data-emhide="${esc(e.issi)}">Ocultar</button></div></div>`}).join('')}
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-emack],[data-emmute],[data-emhide]');if(!b)return;
+  if(b.dataset.emmute){const i=b.dataset.emmute;EM_MUTE.has(i)?EM_MUTE.delete(i):EM_MUTE.add(i);EM_KEY='';emRender();return}
+  if(b.dataset.emhide){EM_HIDE.add(b.dataset.emhide);EM_MUTE.add(b.dataset.emhide);EM_KEY='';emRender();return}
+  const i=b.dataset.emack;if(!confirmBox('¿Dar por atendida la emergencia de '+i+'? Se quita la alarma y se avisa al walkie.'))return;
+  if(DEMO){ST.emergencies=ST.emergencies.filter(e=>e.issi!==i);EM_KEY='';emRender();return}
+  if(await post('api/emergency/ack',{issi:i})){EM_HIDE.delete(i);EM_MUTE.delete(i);fetchState()}});
+$('#emChip').onclick=()=>{EM_HIDE.clear();EM_KEY='';emRender()};
+function railClock(){const n=new Date(),p=x=>String(x).padStart(2,'0'),L=(window.EA_LANG||document.documentElement.lang||'es');
+  $('#rT').innerHTML=p(n.getHours())+':'+p(n.getMinutes())+'<small>'+p(n.getSeconds())+'</small>';
+  try{$('#rD').textContent=n.toLocaleDateString(L,{weekday:'long',day:'numeric',month:'long'})}catch(e){$('#rD').textContent=n.toLocaleDateString()}
+  $('#rU').textContent=p(n.getUTCHours())+':'+p(n.getUTCMinutes())+' Z'}
+railClock();setInterval(railClock,1000);
+function rRing(l,v,max,warn,crit,txt){const r=32,C=2*Math.PI*r,f=v==null?0:Math.max(0,Math.min(1,v/max));
+  const col=v==null?'var(--dim)':v>=crit?'var(--bad)':v>=warn?'var(--warn)':'var(--acc)';
+  return `<div class="ring"><div class="w"><svg viewBox="0 0 78 78"><circle class="bg" cx="39" cy="39" r="${r}"/><circle class="fg" cx="39" cy="39" r="${r}" stroke="${col}" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/></svg><span>${txt}</span></div><div class="l">${l}</div></div>`}
+function railRender(){if(!ST||!$('#rail'))return;const s=ST.system||{},h=ST.health||{},c=CFG||ST.config||{};
+  const tc=s.temp_c??h.temp,tw=h.temp_warn||70,tcr=h.temp_crit||80;
+  $('#rRings').innerHTML=rRing('Temp',tc,85,tw,tcr,tc!=null?Math.round(tc)+'°':'—')+rRing('CPU',s.cpu_pct,100,70,90,(s.cpu_pct??'—')+'%')
+    +rRing('RAM',s.mem_pct,100,80,92,(s.mem_pct??'—')+'%')+rRing('Disco',s.disk_pct,100,80,92,(s.disk_pct??'—')+'%');
+  const t=(h.temps||[]).filter(x=>x!=null);
+  if(t.length>1){const lo=Math.min(...t)-1,hi=Math.max(...t)+1,X=i=>(i/(t.length-1)*220).toFixed(1),Y=v=>(44-(v-lo)/(hi-lo)*40).toFixed(1);
+    const d=t.map((v,i)=>(i?'L':'M')+X(i)+' '+Y(v)).join(' ');
+    $('#rSpark').innerHTML=`<defs><linearGradient id="rg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3cc8ff" stop-opacity=".35"/><stop offset="1" stop-color="#3cc8ff" stop-opacity="0"/></linearGradient></defs><path d="${d} L220 46 L0 46Z" fill="url(#rg)"/><path d="${d}" fill="none" stroke="#3cc8ff" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
+  else $('#rSpark').innerHTML='';
+  $('#rTn').textContent=tc!=null?tc.toFixed(1)+' °C':'—';$('#rTx').textContent=t.length?Math.max(...t).toFixed(1)+' °C':(h.temp_max!=null?h.temp_max.toFixed(1)+' °C':'—');
+  $('#rCa').textContent=ST.calls_today??0;$('#rSd').textContent=ST.sds_today??0;$('#rOn').textContent=(ST.terminals||[]).filter(x=>x.online).length;
+  const pw=!h.supported?'—':h.uv_now?'⚠ tensión baja':h.uv_boot?'bajada al arrancar':'correcta';
+  $('#rPw').textContent=pw;$('#rPw').style.color=h.uv_now?'var(--bad)':h.uv_boot?'var(--warn)':'';
+  $('#rV').textContent=h.volt!=null?h.volt.toFixed(3)+' V':'—';
+  $('#rUp').textContent=ST.uptime?ago(ST.uptime>1e9?ST.uptime:Date.now()/1000-ST.uptime):'—';
+  const ap=(c.profiles||[]).find(x=>x.id===c.active_profile);$('#rPf').textContent=ap?ap.name:'—'}
+
+/* ---------- datos ---------- */
+async function fetchState(){
+  if(DEMO){render();return}
+  try{const r=await fetch('api/state',{cache:'no-store'});if(!r.ok)throw 0;ST=await r.json();EVER_OK=true;FAILS=0;
+      if(!CFG){CFG=ST.config;fillForms()}render()}
+  catch(e){FAILS++;
+    // Con la Pi: nunca pasar a demo; solo avisar y seguir reintentando.
+    if(EVER_OK){$('#engTxt').textContent='sin conexión con la Pi';$('#engDot').className='dot bad';return}
+    // Sin Pi (vista previa o fichero): demo tras varios intentos fallidos.
+    if(FAILS>=3||location.protocol==='file:')startDemo();else setTimeout(fetchState,1500)}
+}
+function connectSSE(){
+  if(DEMO||!window.EventSource)return;
+  const es=new EventSource('api/events');
+  es.onmessage=m=>{const ev=JSON.parse(m.data);onEvent(ev)};
+  es.onerror=()=>{es.close();setTimeout(connectSSE,4000)};
+}
+function onEvent(ev){
+  if(!ST)return;if(ev.kind==='rf'){rfIn(ev);return}if(ev.kind==='emerg'){fetchState();return}if(ev.kind==='lh'){lhIn(ev);return}ST.events.unshift(ev);ST.events.length=Math.min(ST.events.length,300);
+  if(ev.kind==='call_start'||ev.kind==='call_end'||ev.kind==='register'||ev.kind==='deregister'||ev.kind==='sds')fetchState();
+  else render();
+}
+
+/* ---------- render ---------- */
+function render(){
+  if(!ST)return;const c=CFG||ST.config;
+  const eng=ST.engine,md=MODE();
+  if(md==='dmr'){$('#engTxt').textContent='Modo DMR';$('#engDot').className='dot ok'}
+  else{$('#engTxt').textContent=(eng==='active'?'BTS en el aire':eng==='demo'?'BTS (demo)':'BTS '+eng)+(md==='both'?' + DMR':'');
+  $('#engDot').className='dot '+(eng==='active'||eng==='demo'?'ok':eng==='activating'?'warn':'bad')}
+  $('#demoChip').hidden=!DEMO&&!ST.demo;$('#sideVer').textContent='EA Station Multi '+((ST.system||{}).version||'');
+  $('#nxStatus').textContent=ST.nextion?'● '+ST.nextion:'';
+  $('#brewChip').hidden=ST.brew==null;$('#brewDot').className='dot '+(ST.brew?'ok':'bad');
+  $('#rfLink').textContent=ST.link?'motor: '+ST.link:'';
+  if(ST.rf){if(ST.rf.tx_quality)rfQuality(ST.rf.tx_quality);if(ST.rf.sdr_health)rfHealth(ST.rf.sdr_health)}
+  {const ap=(c.profiles||[]).find(x=>x.id===c.active_profile);$('#profTxt').textContent=ap?ap.name:'sin perfil'}
+  $('#hName').textContent=(c.station.callsign||'')+' · '+(c.station.location||'Estación base TETRA');
+  const online=ST.terminals.filter(t=>t.online);
+  $('#kOnline').textContent=online.length;$('#kSeen').textContent=ST.terminals.length+' vistos';
+  $('#kCalls').textContent=ST.calls_today;$('#kSds').textContent=ST.sds_today;
+  try{railRender()}catch(e){}
+  try{emRender()}catch(e){console.error(e)}
+  const dl=c.rf.dl_freq_hz, ul=dl+c.rf.duplex_hz;
+  $('#kFreq').textContent=mhz(dl);$('#kUl').textContent='UL '+mhz(ul)+' MHz';
+  $('#mainCarrier').textContent='Main carrier '+Math.round((dl-4e8)/25e3)+' · MCC '+c.network.mcc+' · MNC '+c.network.mnc;
+  $('#tgList').innerHTML=c.talkgroups.map(t=>`<span>TG ${t}</span>`).join('');
+  // on air
+  const live=Object.entries(ST.timeslots).find(([n,s])=>s&&s.use==='voz');const oa=$('#onair');
+  if(live){const s=live[1];oa.classList.add('live');
+    oa.innerHTML=`<span class="tag ${s.source==='red'?'red':''}">${s.source==='red'?'RED':'EN EL AIRE'}</span>
+    <div class="hint">TS${live[0]} · ${s.source==='red'?'llamada entrante de red':'transmisión local RF'}</div>
+    <div class="cs">${s.issi?flag(s):''}${esc(s.callsign)}</div>
+    ${whoTxt(s)?`<div class="who">${esc(whoTxt(s))}</div>`:''}
+    <div class="meta"><span>TG <b>${esc(s.gssi)}</b></span><span>ISSI <b>${esc(s.issi||'—')}</b></span><span>Duración <b id="dur">0.0 s</b></span></div>
+    <div class="wave">${'<i></i>'.repeat(40)}</div>`;
+    oa.querySelectorAll('.wave i').forEach((i,k)=>i.style.animationDelay=(-Math.random()).toFixed(2)+'s');
+    oa._since=s.since;
+  }else{oa.classList.remove('live');oa._since=null;oa.innerHTML='<div class="idle">Canal libre · esperando tráfico</div>'}
+  // timeslots
+  $('#ts').innerHTML=[1,2,3,4].map(n=>{const s=ST.timeslots[n];
+    if(s&&s.use==='MCCH')return `<div class="slot mcch"><div class="n">TS${n}</div><div class="u">Control</div><div class="x">MCCH</div></div>`;
+    if(s)return `<div class="slot busy"><div class="n">TS${n} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${s.issi?flag(s):''}${esc(s.callsign)}</div><div class="x">TG ${esc(s.gssi)}</div></div>`;
+    return `<div class="slot"><div class="n">TS${n}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('');
+  // slots DMR
+  const td=$('#tsDmr');td.hidden=md==='tetra';
+  if(md!=='tetra')td.innerHTML=[1,2].map(n=>{const s=(ST.dmr||{})[n];
+    return s?`<div class="slot dmr busy"><div class="n">DMR TS${n} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${flag(s)}${esc(s.callsign)}</div><div class="x">${/^PC /.test(s.gssi)?esc(s.gssi):'TG '+esc(s.gssi)}</div></div>`
+      :`<div class="slot dmr"><div class="n">DMR TS${n}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('');
+  // eventos
+  homeLh();
+  renderEvFull();
+  // terminales
+  $('#termShort').innerHTML=online.slice(0,10).map(t=>`<div class="row"><div class="ico reg">●</div><div class="main">${flag(t)}<b>${esc(t.callsign)}</b><div class="sub">${sub2(t,'ISSI '+esc(t.issi))}</div></div>${bars(t.rssi)}<div class="time">${ago(t.last)}</div></div>`).join('')||'<div class="hint">Ningún terminal registrado</div>';
+  $('#termCount').textContent=online.length+' online / '+ST.terminals.length;
+  termTable();
+  spark();sys();if(lhOn())lhRender();
+}
+function bars(r){if(r==null)return '<span class="bars"></span>';const n=r>-65?4:r>-80?3:r>-95?2:1;
+  return '<span class="bars">'+[4,7,10,14].map((h,i)=>`<i style="height:${h}px" class="${i<n?'on':''}"></i>`).join('')+'</span>'}
+function flag(o){if(!o||!o.cc)return '<span class="flag nf"></span>';
+  return `<img class="flag" src="flags/${esc(o.cc)}.svg" alt="" title="${esc(o.country||'')}" onerror="this.outerHTML='<span class=\\'flag nf\\'></span>'">`}
+function whoTxt(o){if(!o)return '';const loc=[o.city,o.region].filter(Boolean).join(', ');
+  return [o.name,loc,o.country].filter(Boolean).join(' · ')}
+function sub2(e,rest){const w=whoTxt(e);return w&&rest?esc(w)+' · '+rest:w?esc(w):rest}
+function evRow(e){
+  const F=e.issi?flag(e):'',m={call_start:['call','▶',`${F}<b>${esc(e.callsign)}</b> → TG ${esc(e.gssi)}`,sub2(e,e.source==='red'?'Red · TS'+e.ts:'RF · TS'+e.ts)],
+    call_end:['call','■',`${F}<b>${esc(e.callsign)}</b> fin TG ${esc(e.gssi)}`,(e.dur??'')+' s'],
+    register:['reg','+',`${F}<b>${esc(e.callsign)}</b> registrado`,sub2(e,'ISSI '+esc(e.issi))],
+    deregister:['unreg','−',`${F}<b>${esc(e.callsign)}</b> baja`,'ISSI '+esc(e.issi)],
+    emergency:['unreg','🆘',`${F}<b>${esc(e.callsign)}</b> EMERGENCIA`,sub2(e,'ISSI '+esc(e.issi)+' → '+esc(e.dst))],
+    emergency_end:['sys','✓',`${F}<b>${esc(e.callsign)}</b> emergencia cancelada`,'ISSI '+esc(e.issi)],
+    speaker:['call','▶',`${F}<b>${esc(e.callsign)}</b> toma la palabra · TG ${esc(e.gssi)}`,sub2(e,'TS'+esc(e.ts))],
+    sds:['sds','✉',`${F}<b>${esc(e.callsign)}</b> SDS → ${esc(e.dst)}`,esc(e.text)],
+    alert:[e.level==='ok'?'reg':'unreg',e.level==='ok'?'✓':'⚠',e.level==='ok'?'Aviso resuelto':e.level==='crit'?'<b>AVISO</b>':'Aviso',esc(e.text||'')],
+    engine:['sys','⚙','Sistema: '+esc(e.state),esc(e.text||'')],config:['sys','⚙','Configuración',esc(e.text||'')]}[e.kind]||['sys','·',esc(e.kind),''];
+  return `<div class="row" data-k="${m[0]}" data-c="${EV_CAT[e.kind]||'sys'}"><div class="ico ${m[0]}">${m[1]}</div><div class="main">${m[2]}<div class="sub">${m[3]}</div></div><div class="time">${fmtT(e.t)}</div></div>`}
+const VOICE={call_start:1,call_end:1,speaker:1},EV_CAT={register:'reg',deregister:'reg',sds:'sds',emergency:'alert',emergency_end:'alert',alert:'alert',engine:'sys',config:'sys'};
+function renderEvFull(){const f=$('#evFilter').value;
+  $('#evFull').innerHTML=ST.events.filter(e=>!VOICE[e.kind]&&(!f||(EV_CAT[e.kind]||'sys')===f)).map(evRow).join('')||'<div class="hint">Sin eventos</div>'}
+/* portada: últimos escuchados (del Last Heard) + quien está en el aire */
+let LHH=[],LHHt=0;
+async function homeLhLoad(){
+  if(DEMO){LHH=ST.events.filter(e=>e.kind==='call_end').slice(0,8).map(e=>({...e,start:e.t-(e.dur||0)}));return}
+  try{LHH=(await(await fetch('api/lastheard?limit=8')).json()).rows||[]}catch(e){}}
+function homeLh(){
+  if(DEMO)LHH=ST.events.filter(e=>e.kind==='call_end').slice(0,8).map(e=>({...e,start:e.t-(e.dur||0)}));
+  else if(Date.now()-LHHt>30000){LHHt=Date.now();homeLhLoad().then(homeLh)}
+  const live=Object.entries(ST.timeslots||{}).filter(([n,s])=>s&&s.use==='voz'&&s.issi).map(([n,s])=>({...s,ts:n})).concat(dmrLive());
+  const row=(r,on)=>`<div class="row"><div class="ico ${on?'unreg':'call'}">${on?'●':'▶'}</div><div class="main">${flag(r)}<b>${esc(r.callsign)}</b> ${modeTag(r)}<span class="hint">${/^PC /.test(r.gssi)?esc(r.gssi):'TG '+esc(r.gssi)}</span>
+    <div class="sub">${esc([r.name,r.city||r.country].filter(Boolean).join(' · '))}${r.name||r.city||r.country?' · ':''}${r.source==='red'?'Red':'RF'}${on?'':' · '+(r.dur??'')+' s'}</div></div>
+    <div class="time">${on?'<span class="tagx air">EN EL AIRE</span>':fmtWhen(r.start)}</div></div>`;
+  $('#lhShort').innerHTML=live.map(s=>row(s,true)).join('')+LHH.slice(0,8-live.length).map(r=>row(r)).join('')||'<div class="hint">Todavía no ha hablado nadie</div>'}
+$('#evFilter').onchange=renderEvFull;
+function spark(){const a=ST.activity,W=600,H=90,mx=Math.max(3,...a),st=W/(a.length-1);
+  const pts=a.map((v,i)=>[i*st,H-6-(v/mx)*(H-14)]);const d='M'+pts.map(p=>p.map(x=>x.toFixed(1)).join(',')).join(' L');
+  $('#spark').setAttribute('viewBox',`0 0 ${W} ${H}`);
+  $('#spark').innerHTML=`<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3cc8ff" stop-opacity=".35"/><stop offset="1" stop-color="#3cc8ff" stop-opacity="0"/></linearGradient></defs><path d="${d} L${W},${H} L0,${H}Z" fill="url(#sg)"/><path d="${d}" fill="none" stroke="#3cc8ff" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
+function meter(id,v,max,txt,hotAt){const el=$(id);if(v==null){el.querySelector('i').style.width='0';return}
+  el.querySelector('i').style.width=Math.min(100,v/max*100)+'%';el.classList.toggle('hot',v>=hotAt)}
+function hlRender(){const h=ST.health,ch=$('#hlChip');
+  if(!h||!h.supported&&h.temp==null){ch.hidden=true;$('#hlSt').innerHTML='<span class="k">Estado</span><span>No disponible (no es una Raspberry)</span>';return}
+  ch.hidden=h.level==='ok';ch.className='chip '+h.level;
+  ch.textContent=h.uv_now?'⚡ Tensión baja':h.temp_level!=='ok'?'▲ '+(h.temp??'—')+' °C':h.thr_now.filter(x=>x!=='límite de temperatura').length?'▲ '+h.thr_now.filter(x=>x!=='límite de temperatura').join(', '):'';
+  const cls=(b,lv)=>b?lv:'ok',ago2=t=>t?new Date(t*1000).toLocaleString('es-ES'):'';
+  const rows=[['Tensión ahora',h.supported?`<span class="${cls(h.uv_now,'crit')}">${h.uv_now?'BAJA':'Correcta'}</span>`:'—'],
+    ['Desde el arranque',h.supported?`<span class="${cls(h.uv_boot,'warn')}">${h.uv_boot?'Ha habido bajadas de tensión':'Sin bajadas'}</span>`:'—'],
+    ['Veces detectada',h.uv_count?`${h.uv_count} · última ${ago2(h.uv_last)}`:'0 (desde que arrancó el panel)'],
+    ['Limitación ahora',h.thr_now.length?`<span class="warn">${esc(h.thr_now.join(', '))}</span>`:'<span class="ok">Ninguna</span>'],
+    ['Desde el arranque',h.thr_boot.length?`<span class="warn">${esc(h.thr_boot.join(', '))}</span>`:'<span class="ok">Ninguna</span>'],
+    ['Temperatura',`<span class="${h.temp_level}">${h.temp??'—'} °C</span> · máx. última hora ${h.temp_max??'—'} °C`],
+    ['Tensión del núcleo',h.volt?h.volt.toFixed(4)+' V':'—']];
+  $('#hlSt').innerHTML=rows.map(([k,v])=>`<span class="k">${k}</span><span>${v}</span>`).join('');
+  $('#hlRaw').textContent=h.raw?'get_throttled='+h.raw:'';
+  if(!hlRender._f){hlRender._f=1;$('#hlW').value=h.temp_warn;$('#hlC').value=h.temp_crit}
+  const T=h.temps||[],W=600,H=110,lo=Math.min(30,...T),hi=Math.max(h.temp_crit+5,...T),y=v=>H-4-(v-lo)/(hi-lo)*(H-8),sv=$('#hlTemps');
+  const ln=(v,c)=>`<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="${c}" stroke-dasharray="4 5" opacity=".7"/><text x="${W-2}" y="${y(v)-3}" text-anchor="end" fill="${c}" font-size="10" font-family="var(--mono)">${v} °C</text>`;
+  const st=T.length>1?W/(T.length-1):W,pts=T.map((v,i)=>(i*st).toFixed(1)+','+y(v).toFixed(1)).join(' ');
+  sv.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  sv.innerHTML=ln(h.temp_warn,'var(--warn)')+ln(h.temp_crit,'var(--bad)')+(T.length>1?`<polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`:`<text x="4" y="${H/2}" fill="var(--dim)" font-size="11">Recogiendo datos…</text>`)}
+$('#hlChip').onclick=()=>go('sys');$('#passWarn').onclick=()=>{go('sys');$('#newPass').focus()};
+$('#wizBtn')&&($('#wizBtn').onclick=()=>{WZ.shown=false;wzOpen()});
+$('#hlSave').onclick=()=>post('api/health/settings',{temp_warn:+$('#hlW').value,temp_crit:+$('#hlC').value});
+const MB=b=>b==null?'—':b<1e6?Math.round(b/1e3)+' kB':(b/1e6).toFixed(1)+' MB';
+function careRender(){const c=ST.care;if(!c)return;const y=(b,t,f,cl)=>`<span class="${b?'ok':cl||'warn'}">${b?t:f}</span>`;
+  $('#sdDev').textContent=c.dev?'/dev/'+c.dev:'';
+  $('#sdSt').innerHTML=[['Límite de logs',y(c.journald_limits,'Activado','Sin límite')],
+    ['log2ram',c.log2ram_active?'<span class="ok">Activo (logs en RAM)</span>':c.log2ram_installed?'<span class="warn">Instalado: reinicia la Raspberry</span>':'<span class="warn">No instalado</span>'],
+    ['Logs del sistema',MB(c.journal_bytes)+' · /var/log '+MB(c.varlog_bytes)],
+    ['Escrito en la SD',c.written_mb!=null?`${c.written_mb} MB desde el arranque (≈ ${c.written_mb_day} MB/día)`:'—']]
+    .map(([k,v])=>`<span class="k">${k}</span><span>${v}</span>`).join('');
+  $('#wdSt').innerHTML=[['Estado',c.watchdog_active?`<span class="ok">Activo (${esc(c.watchdog_runtime)})</span>`:c.watchdog_conf?'<span class="warn">Configurado, pendiente de aplicar</span>':'<span class="warn">Desactivado</span>'],
+    ['Chip watchdog',c.watchdog_dev?'<span class="ok">/dev/watchdog disponible</span>':'<span class="crit">No encontrado</span>']]
+    .map(([k,v])=>`<span class="k">${k}</span><span>${v}</span>`).join('')+(c.busy?`<span class="k">En marcha</span><span>${esc(c.busy)}…</span>`:'')+(c.msg?`<span class="k">Último</span><span class="hint">${esc(c.msg)}</span>`:'');
+  $('#sdJd').hidden=c.journald_limits;$('#sdL2r').hidden=c.log2ram_installed;
+  $('#wdOn').hidden=c.watchdog_active||c.watchdog_conf;$('#wdOff').hidden=!(c.watchdog_active||c.watchdog_conf);
+  $$('#sdJd,#sdL2r,#wdOn,#wdOff').forEach(b=>b.disabled=!!c.busy)}
+const careAct=async a=>{if(await post('api/care/'+a,{}))setTimeout(fetchState,3000)};
+$('#sdJd').onclick=()=>careAct('journald');
+$('#sdL2r').onclick=()=>{if(confirmBox('Se descargará e instalará log2ram. Después hay que reiniciar la Raspberry. ¿Seguir?'))careAct('log2ram')};
+$('#wdOn').onclick=()=>careAct('watchdog_on');
+$('#wdOff').onclick=()=>{if(confirmBox('¿Desactivar el watchdog?'))careAct('watchdog_off')};
+function sys(){const s=ST.system||{};hlRender();careRender();
+  if(ST.setup&&!ST.setup.done)wzOpen();
+  $('#passWarn').hidden=!(ST.setup&&ST.setup.done&&ST.setup.default_pass);
+  $('#updDot').hidden=!(ST.update&&ST.update.available);
+  const r=ST.radioid;if(r){$('#ridSt').textContent=(r.enabled?'':'desactivada · ')+(r.count?r.count.toLocaleString('es-ES')+' indicativos · ':'')+r.status+(r.updated?' · '+new Date(r.updated*1000).toLocaleString('es-ES'):'');
+    if(!sys._rid){sys._rid=1;$('#ridUrl').value=r.url||'';$('#ridH').value=r.refresh_hours||24;$('#ridEn').checked=!!r.enabled}}
+  $('#hw').innerHTML=[['Modelo',s.model],['Host',s.hostname],['IP',(s.ip||[]).join(' ')],['Versión',s.version],['Uptime daemon',ago(Date.now()/1000-ST.uptime).replace(' ',' ')]]
+    .map(([k,v])=>`<div class="row"><div class="main"><div class="sub">${k}</div><b class="mono">${esc(v||'—')}</b></div></div>`).join('');
+  meter('#mCpu',s.cpu_pct,100,0,85);$('#tCpu').textContent=(s.cpu_pct??'—')+' %';
+  meter('#mMem',s.mem_pct,100,0,85);$('#tMem').textContent=(s.mem_pct??'—')+' %';
+  meter('#mDisk',s.disk_pct,100,0,90);$('#tDisk').textContent=(s.disk_pct??'—')+' %';
+  meter('#mTemp',s.temp_c,85,0,70);$('#tTemp').textContent=(s.temp_c!=null?s.temp_c.toFixed(1):'—')+' °C'}
+setInterval(()=>{const o=$('#onair');if(o._since){const d=$('#dur');if(d)d.textContent=(Date.now()/1000-o._since).toFixed(1)+' s'}},100);
+
+/* ---------- formularios ---------- */
+function fillForms(){const c=CFG;svFill();mcFill();$('#sLat').value=c.station.lat||'';$('#sLon').value=c.station.lon||'';
+  $('#fDl').value=mhz(c.rf.dl_freq_hz);$('#fDxi').value=c.cell.duplex_spacing??7;$('#fDx').value=(c.rf.duplex_hz/1e6).toFixed(3);$('#fOff').value=c.cell.freq_offset;
+  $('#rEn').checked=!!c.rf.enabled;$('#rDev').value=c.rf.device||'';$('#rPpm').value=c.rf.ppm_err;$('#rSr').value=c.rf.sample_rate||0;
+  $('#rRxa').value=c.rf.rx_antenna||'';$('#rTxa').value=c.rf.tx_antenna||'';
+  gains=Object.entries(c.rf.gains||{});renderGains();
+  renderFields('#tmCall','timers',c.timers,TM_CALL);renderFields('#tmBrew','timers',c.timers,TM_BREW);
+  renderFields('#ajCell','cell',Object.assign({},c.cell,{local_ssi_ranges:(c.cell.local_ssi_ranges||[]).map(r=>r.join('-')).join(', ')}),AJ_CELL);
+  renderFields('#ajFlags','flags',c.cell.flags,AJ_FLAGS);renderFields('#ajHome','cell',c.cell,AJ_HOME);renderFields('#ajRes','res',c.cell.reselect,AJ_RES);
+  $('#ajWl').value=(c.cell.issi_whitelist||[]).join(', ');
+  fillNx(c.nextion);
+  $('#nxVars').innerHTML=NX_VARS.map(v=>`<span title="${v[1]}">{${v[0]}}</span>`).join('');$('#ajExtra').value=c.advanced.extra_toml||'';
+  $('#sName').value=c.station.name;$('#sCs').value=c.station.callsign;$('#sLoc').value=c.station.location;
+  renderProfiles();calc()}
+
+/* ---------- perfiles de conexión ---------- */
+let editing=null;
+function renderProfiles(){const c=CFG;if(!c)return;
+  $('#pList').innerHTML=(c.profiles||[]).map(p=>{const act=p.id===c.active_profile;
+    return `<div class="prof ${act?'act':''}"><div class="main">${act?'<div class="badge">● CONECTADO</div>':''}<b>${esc(p.name)}</b>
+      <div class="sub">${esc(p.core_host)}:${esc(p.core_port)} · MCC ${esc(p.mcc)} · MNC ${esc(p.mnc)}${p.core_user?' · '+esc(p.core_user):''}</div>
+      <div class="sub">${(p.talkgroups||[]).length} TGs${Object.keys(p.timers||{}).length?' · '+Object.keys(p.timers).length+' temporizadores propios':''}</div></div>
+      ${act?'':`<button class="btn p" data-pact="${esc(p.id)}">Conectar</button>`}
+      <button class="btn" data-pedit="${esc(p.id)}">Editar</button>
+      ${act?'':`<button class="btn d" data-pdel="${esc(p.id)}">Borrar</button>`}</div>`}).join('')||'<div class="hint">No hay perfiles</div>';
+  $$('[data-pact]').forEach(b=>b.onclick=()=>{const p=CFG.profiles.find(x=>x.id===b.dataset.pact);
+    if(confirmBox('¿Conectar a «'+p.name+'»? La BTS se reiniciará.'))post('api/profiles/activate',{id:p.id})});
+  $$('[data-pedit]').forEach(b=>b.onclick=()=>openEditor(CFG.profiles.find(x=>x.id===b.dataset.pedit)));
+  $$('[data-pdel]').forEach(b=>b.onclick=()=>{const p=CFG.profiles.find(x=>x.id===b.dataset.pdel);
+    if(confirmBox('¿Borrar el perfil «'+p.name+'»?'))post('api/profiles/delete',{id:p.id})});
+  const a=(c.profiles||[]).find(x=>x.id===c.active_profile);$('#profTxt').textContent=a?a.name:'sin perfil';
+  renderTmInfo();
+}
+function openEditor(p){editing=p?p.id:null;const n=CFG.network;
+  $('#pEditTitle').textContent=p?'Editar «'+p.name+'»':'Nuevo perfil';
+  $('#pName').value=p?p.name:'';$('#nHost').value=p?p.core_host:'';$('#nPort').value=p?p.core_port:443;
+  $('#nMcc').value=p?p.mcc:n.mcc;$('#nMnc').value=p?p.mnc:n.mnc;$('#nUser').value=p?p.core_user:CFG.station.callsign;
+  $('#nPass').value=p?p.core_pass:'';$('#nTls').checked=p?p.core_tls!==false:true;$('#sTgs').value=(p?p.talkgroups:CFG.talkgroups).join(', ');
+  $('#pSaveAct').textContent=p&&p.id===CFG.active_profile?'Guardar y reconectar':'Guardar y conectar';
+  renderPtm(p?p.timers||{}:{});$('#pEdit').hidden=false;$('#pName').focus()}
+const ALL_TM=()=>TM_CALL.concat(TM_BREW);
+function renderPtm(ov){const com=CFG.timers;
+  $('#ptmFields').innerHTML=ALL_TM().map(([k,l,t,h,mn,mx])=>{const id='ptm_'+k,v=ov[k];
+    if(t==='bool')return `<div class="fld"><span class="t">${l}</span><select id="${id}"><option value="">Común (${com[k]?'sí':'no'})</option><option value="1" ${v===true?'selected':''}>Sí</option><option value="0" ${v===false?'selected':''}>No</option></select></div>`;
+    return `<div class="fld"><span class="t">${l}</span><span class="unit"><input id="${id}" type="number" inputmode="numeric" min="${mn}" max="${mx}" placeholder="común: ${com[k]}" value="${v??''}"><i>${t}</i></span></div>`}).join('');
+  const upd=()=>{const n=Object.keys(readPtm()).length;$('#ptmCount').textContent=n?'· '+n+' propios':''};
+  $$('#ptmFields input,#ptmFields select').forEach(e=>e.oninput=e.onchange=upd);upd();
+  $('.ptm').open=Object.keys(ov).length>0}
+function readPtm(){const o={};ALL_TM().forEach(([k,l,t])=>{const v=$('#ptm_'+k).value;if(v==='')return;o[k]=t==='bool'?v==='1':+v});return o}
+function profPayload(){return{id:editing||undefined,name:$('#pName').value.trim(),core_host:$('#nHost').value.trim(),core_port:+$('#nPort').value||443,
+  mcc:+$('#nMcc').value,core_tls:$('#nTls').checked,mnc:+$('#nMnc').value,core_user:$('#nUser').value.trim(),core_pass:$('#nPass').value,
+  talkgroups:$('#sTgs').value.split(/[,\s]+/).filter(Boolean).map(Number).filter(n=>!isNaN(n)),timers:readPtm()}}
+async function saveProfile(activate){const p=profPayload();
+  if(!p.name||!p.core_host){toast('Pon al menos nombre y servidor');return}
+  if(await post('api/profiles/save',{profile:p,activate}))$('#pEdit').hidden=true}
+$('#pNew').onclick=()=>openEditor(null);
+$('#pCancel').onclick=()=>{$('#pEdit').hidden=true};
+$('#pSave').onclick=()=>saveProfile(false);
+$('#pSaveAct').onclick=()=>saveProfile(true);
+function calc(){const dl=parseFloat($('#fDl').value)*1e6,dx=parseFloat($('#fDx').value)*1e6,off=+$('#fOff').value;
+  $('#fUl').value=isNaN(dl+dx)?'':mhz(dl+dx);$('#fMc').value=isNaN(dl)?'':Math.round((dl-off-4e8)/25e3);
+  const DX={1e7:0,7e6:1,0:2,8e6:3,5e6:4,9.5e6:5},ix=DX[Math.abs(dx)];$('#fDxiL').hidden=ix!=null;$('#fDxInfo').textContent=isNaN(dx)?'':ix!=null?'Dúplex estándar ETSI (índice '+ix+')':'Dúplex no estándar: tus terminales deben tener esa tabla personalizada'}
+$('#fDl').oninput=$('#fDx').oninput=$('#fOff').onchange=calc;
+
+/* ---------- campos de temporizadores y ajustes ---------- */
+const TM_CALL=[
+ ['hangtime_secs','Tiempo de cuelgue (hangtime)','s','Mantiene abierta la llamada de grupo tras el último que habla, para contestar sin volver a establecerla. 0–300.',0,300],
+ ['call_timeout_secs','Duración máxima de llamada','s','Tope de una llamada de grupo entera, no de cada PTT. 0 = sin límite, o 30–86400. Si en QSOs largos sale «PTT denegado», súbelo.',0,86400],
+ ['ul_inactivity_secs','Silencio en subida','s','Si un terminal deja de mandar audio sin soltar bien el PTT, la BTS cierra su turno tras estos segundos. 1–30.',1,30],
+ ['periodic_registration_secs','Registro periódico (T351)','s','Cada cuánto se re-registran los terminales. 0 = desactivado, o 60–86400.',0,86400],
+ ['release_group_on_same_speaker_retake','Liberar grupo si repite el mismo','bool','Arreglo para algunos Motorola antiguos. Déjalo apagado si no tienes problemas.']];
+const TM_BREW=[
+ ['reconnect_delay_secs','Espera para reconectar','s','Segundos antes de reintentar la conexión con el core si se cae.',1,3600],
+ ['backhaul_hysteresis_secs','Histéresis del enlace','s','Tiempo que debe mantenerse un cambio en el enlace con el core antes de anunciarlo. 0 = inmediato.',0,300]];
+const AJ_CELL=[
+ ['colour_code','Colour code','num','Separa celdas vecinas en la misma frecuencia. 0–63.',0,63],
+ ['location_area','Location area','num','Área de localización de esta BTS.',1,16383],
+ ['timezone','Zona horaria','text','Hora que se envía a los terminales (p. ej. Europe/Madrid).'],
+ ['local_ssi_ranges','Rangos SSI locales','text','Rangos que se quedan en la BTS y no van al core. Formato: 0-90, 100-199'],
+ ['system_wide_services','Servicios de toda la red','bool','Apagado = modo fallback (se ignora si hay conexión Brew).'],
+ ['voice_service','Servicio de voz','bool',''],
+ ['late_entry_supported','Entrada tardía','bool','Permite a un terminal unirse a una llamada de grupo ya empezada.']];
+const AJ_FLAGS=[['registration','Registro','bool',''],['deregistration','Baja de terminales (detach)','bool',''],['priority_cell','Celda prioritaria','bool',''],
+ ['no_minimum_mode','Sin modo mínimo','bool',''],['migration','Migración','bool',''],['circuit_mode_data_service','Datos en modo circuito','bool',''],
+ ['aie_service','Cifrado de interfaz aire (AIE)','bool',''],['sndcp_service','Datos por paquetes (SNDCP)','bool',''],['advanced_link','Advanced link','bool','']];
+const AJ_HOME=[['home_text','Texto','text','Lo muestran los terminales compatibles en reposo. Vacío = desactivado.'],
+ ['home_interval','Intervalo','mf','Cada cuántas multitramas se envía (≈1 s cada una).',1,10000]];
+const AJ_RES=[['enabled','Ajustar reselección','bool','Apagado = valores por defecto del motor.'],
+ ['slow_threshold_db','Umbral lento','dB','0–30, en pasos de 2.',0,30],['fast_threshold_db','Umbral rápido','dB','',0,30],
+ ['slow_hysteresis_db','Histéresis lenta','dB','',0,30],['fast_hysteresis_db','Histéresis rápida','dB','',0,30]];
+const TM_DEF={hangtime_secs:5,call_timeout_secs:120,ul_inactivity_secs:3,periodic_registration_secs:3600,release_group_on_same_speaker_retake:false,reconnect_delay_secs:15,backhaul_hysteresis_secs:3};
+function renderTmInfo(){const c=CFG,a=(c.profiles||[]).find(x=>x.id===c.active_profile),ov=(a&&a.timers)||{};
+  const names=Object.fromEntries(ALL_TM().map(d=>[d[0],d]));const ks=Object.keys(ov).filter(k=>names[k]);
+  $('#tmInfo').innerHTML=`Estos valores son <b>comunes a todos los perfiles</b>. `+(ks.length?`El perfil activo <b>${esc(a.name)}</b> usa los suyos en: `+ks.map(k=>`${names[k][1]} <b>${names[k][2]==='bool'?(ov[k]?'sí':'no'):ov[k]+' '+names[k][2]}</b>`).join(' · ')+'. Se cambian en Red → editar perfil.':`El perfil activo${a?' <b>'+esc(a.name)+'</b>':''} no sobrescribe ninguno.`);
+  ALL_TM().forEach(([k])=>{const el=document.querySelector('#x_timers_'+k);if(!el)return;const t=el.closest('.fld,.sw').querySelector('.t,span');
+    t.querySelectorAll('.ov').forEach(x=>x.remove());if(k in ov)t.insertAdjacentHTML('beforeend','<span class="ov">perfil</span>')})}
+function renderFields(sel,pre,obj,defs){$(sel).innerHTML=defs.map(([k,l,t,h,mn,mx])=>{const id='x_'+pre+'_'+k,v=obj[k];
+  if(t==='bool')return `<label class="sw"><input type="checkbox" id="${id}" ${v?'checked':''}><span>${l}</span>${h?`<span class="hint" style="flex-basis:100%">${h}</span>`:''}</label>`;
+  const inp=t==='text'||t==='pass'?`<input id="${id}" ${t==='pass'?'type="password" autocomplete="new-password"':''} spellcheck="false" value="${esc(v??'')}">`:`<span class="unit"><input id="${id}" type="number" ${t==='dec'||t==='°'?'step="any" inputmode="decimal"':'inputmode="numeric"'} ${mn!=null?`min="${mn}"`:''} ${mx!=null?`max="${mx}"`:''} value="${esc(v??'')}">${t!=='num'&&t!=='dec'?`<i>${t}</i>`:''}</span>`;
+  return `<div class="fld"><span class="t">${l}</span>${inp}${h?`<span class="h">${h}</span>`:''}</div>`}).join('')}
+function readFields(pre,defs){const o={};defs.forEach(([k,l,t])=>{const e=$('#x_'+pre+'_'+k);o[k]=t==='bool'?e.checked:t==='text'||t==='pass'?e.value.trim():+e.value});return o}
+/* ---------- RF en directo ---------- */
+const VIR=[[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];
+function vir(t){t=Math.max(0,Math.min(1,t));const x=t*4,i=Math.min(3,Math.floor(x)),f=x-i,a=VIR[i],b=VIR[i+1];return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f]}
+function cvx(id){const c=$(id),r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;
+  if(c.width!==Math.round(r.width*d)||c.height!==Math.round(r.height*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}
+  const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return[x,r.width,r.height]}
+let wfImg=null;
+function rfIn(m){$('#rfNone').hidden=true;
+  if(m.type==='tx_quality')return rfQuality(m);if(m.type==='sdr_health')return rfHealth(m);
+  if(m.type!=='tx_visual'||!$('#v-rf').classList.contains('on'))return;
+  $('#rfCf').textContent=m.center_freq_hz?(m.center_freq_hz/1e6).toFixed(3)+' MHz':'—';$('#rfSr').textContent=(m.sample_rate/1e3).toFixed(1)+' kS/s';
+  $('#rfRms').textContent=(+m.rms_dbfs).toFixed(1)+' dBFS';$('#rfPk').textContent=(+m.peak_dbfs).toFixed(1)+' dBFS';
+  const sp=(m.spectrum_db_tenths||[]).map(v=>v/10);if(sp.length)drawSpec(sp,m.sample_rate),drawWf(sp);
+  drawConst(m.constellation_iq||[])}
+function drawSpec(sp,sr){const[x,W,H]=cvx('#cvSpec'),L=28,B=18,w=W-L,h=H-B;x.clearRect(0,0,W,H);
+  const top=Math.ceil(Math.max(...sp)/10)*10+10,bot=top-110,y=v=>h*(top-v)/(top-bot);
+  x.strokeStyle='rgba(120,160,220,.12)';x.fillStyle='#56647e';x.font='10px ui-monospace,monospace';x.lineWidth=1;
+  for(let v=top;v>=bot;v-=20){x.beginPath();x.moveTo(L,y(v));x.lineTo(W,y(v));x.stroke();if(W>360)x.fillText(v,2,y(v)+3)}
+  const span=sr/2e3,step=span>200?150:span>100?50:25;
+  for(let k=-Math.floor(span/step)*step;k<=span;k+=step){const px=L+w*(k+span)/(2*span);x.beginPath();x.moveTo(px,0);x.lineTo(px,h);x.stroke();x.fillText((k>0?'+':'')+k,px-10,H-4)}
+  const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'rgba(60,200,255,.35)');g.addColorStop(1,'rgba(60,200,255,0)');
+  x.beginPath();sp.forEach((v,i)=>{const px=L+w*i/(sp.length-1),py=Math.min(h,Math.max(0,y(v)));i?x.lineTo(px,py):x.moveTo(px,py)});
+  x.strokeStyle='#3cc8ff';x.lineWidth=1.5;x.stroke();x.lineTo(W,h);x.lineTo(L,h);x.closePath();x.fillStyle=g;x.fill();
+  x.setLineDash([3,3]);x.strokeStyle='#ffa630';x.beginPath();x.moveTo(L+w/2,0);x.lineTo(L+w/2,h);x.stroke();x.setLineDash([])}
+function drawWf(sp){const c=$('#cvWf'),d=window.devicePixelRatio||1,r=c.getBoundingClientRect(),W=Math.round(r.width*d),H=Math.round(r.height*d);
+  if(c.width!==W||c.height!==H){c.width=W;c.height=H;wfImg=null}const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);
+  const row=Math.max(1,Math.round(2*d));x.drawImage(c,0,0,W,H-row,0,row,W,H-row);
+  const mx=Math.max(...sp),mn=mx-70,id=x.createImageData(W,1);
+  for(let i=0;i<W;i++){const v=sp[Math.floor(i*sp.length/W)],[r_,g,b]=vir((v-mn)/(mx-mn));id.data.set([r_,g,b,255],i*4)}
+  for(let k=0;k<row;k++)x.putImageData(id,0,k)}
+function drawConst(iq){const[x,W,H]=cvx('#cvConst');x.clearRect(0,0,W,H);const cx=W/2,cy=H/2,R=Math.min(W,H)*0.36;
+  x.strokeStyle='rgba(120,160,220,.18)';x.lineWidth=1;x.beginPath();x.moveTo(cx-R*1.5,cy);x.lineTo(cx+R*1.5,cy);x.moveTo(cx,cy-R*1.4);x.lineTo(cx,cy+R*1.4);x.stroke();
+  x.beginPath();x.arc(cx,cy,R,0,7);x.stroke();if(iq.length<4)return;
+  const mags=[];for(let i=0;i+1<iq.length;i+=2)mags.push(Math.hypot(iq[i],iq[i+1]));mags.sort((a,b)=>a-b);const ref=mags[Math.floor(mags.length/2)]||1;
+  x.fillStyle='#3cc8ff';for(let i=0;i+1<iq.length;i+=2){x.beginPath();x.arc(cx+R*iq[i]/ref,cy-R*iq[i+1]/ref,2,0,7);x.fill()}}
+function tile(l,val,sub,cls,pct){return `<div class="q ${cls||''}"><div class="l">${l}</div><div class="n">${val}</div>${sub?`<div class="s">${sub}</div>`:''}${pct!=null?`<div class="bar"><i style="width:${Math.max(2,Math.min(100,pct))}%"></i></div>`:''}</div>`}
+function rfQuality(q){$('#rfNone').hidden=true;const ev=+q.evm_pct,lk=+q.carrier_leakage_db,pa=+q.papr_db,bw=+q.occupied_bandwidth_hz/1e3;
+  $('#rfQ').innerHTML=tile('EVM',ev.toFixed(2)+' %',q.evm_carrier?'C'+q.evm_carrier[0]:'',ev<5?'ok':ev<12?'warn':'bad',ev*4)
+   +tile('PAPR',pa.toFixed(1)+' dB','','ok',pa*10)
+   +tile('Fuga de portadora',lk.toFixed(1)+' dB',lk<-30?'buena':lk<-20?'mejorable':'alta: revisa DC / ganancias',lk<-30?'ok':lk<-20?'warn':'bad',100+lk*2)
+   +tile('BW ocupada (99%)',bw.toFixed(1)+' kHz','',bw<=25?'ok':'warn',bw/30*100)
+   +(q.dc_offset_i!=null?tile('Offset DC','I '+(+q.dc_offset_i).toFixed(3)+' · Q '+(+q.dc_offset_q).toFixed(3),'','',null):'')
+   +(q.iq_amplitude_imbalance_db!=null?tile('Desequilibrio IQ',(+q.iq_amplitude_imbalance_db).toFixed(2)+' dB',(+q.iq_phase_imbalance_deg).toFixed(2)+'° fase','',null):'')}
+function rfHealth(h){const g=a=>(a||[]).map(([n,v])=>`<div class="grow2"><span style="color:var(--mut)">${esc(String(n).toUpperCase())}</span><span>${(+v).toFixed(1)} dB</span></div>`).join('')||'<span class="hint">—</span>';
+  $('#rfHw').innerHTML=tile('Temperatura SDR',h.temperature_c!=null?(+h.temperature_c).toFixed(1)+' °C':'—',h.temperature_c!=null?'':'sin sensor','',null)
+   +`<div class="q"><div class="l">Ganancia TX (real)</div>${g(h.tx_gains)}</div><div class="q"><div class="l">Ganancia RX (real)</div>${g(h.rx_gains)}</div>`}
+
+let gains=[];
+const NX_MAP=[['#nxIdle','on_idle'],['#nxCs','on_call_start'],['#nxTick','on_call_tick'],['#nxCe','on_call_end'],['#nxSds','on_sds'],['#nxEm','on_emergency'],['#nxReg','on_register']];
+function fillNx(nx){$('#nxEn').checked=!!nx.enabled;$('#nxPort').value=nx.port;$('#nxBaud').value=String(nx.baud);$('#nxRef').value=nx.refresh_secs;$('#nxEnc').value=nx.encoding||'latin-1';
+  $('#nxPost').value=nx.post_call_secs??20;$('#nxSdsS').value=nx.sds_secs??15;$('#nxEmS').value=nx.emergency_secs??25;$('#nxLc').value=nx.sds_line_chars??30;
+  NX_MAP.forEach(([i,k])=>$(i).value=(nx[k]||[]).join('\n'))}
+const NX_TPL={on_idle:['page 0','t_ip.txt="IP: {ip:.18}"','t_temp.txt="{temp}°C"','t_volt.txt="{volt}"','t_hora.txt="{time}"','t_fecha.txt="{date}"','t_mcc.txt="MCC:{mcc} MNC:{mnc}"','t_hist1.txt="{hist1:.50}"','t_hist2.txt="{hist2:.50}"'],
+  on_call_start:['page 1','t_freq.txt="{freq_line:.45}"','t_main.txt="{callsign}  {name:.22}"','t_pais.txt="{pais:.20}"','t_provincia.txt="{region:.25}"','t_tipo.txt="{tipo:.25}"','t_mcc_p1.txt="MCC:{mcc} MNC:{mnc}"','t_tg.txt="TG: {gssi}"','t_log1.txt="{log1:.50}"','t_log2.txt="{log2:.50}"','t_log3.txt="{log3:.50}"','t_log4.txt="{log4:.50}"','t_log5.txt="{log5:.50}"'],
+  on_call_tick:['t_hora.txt="{time_s}  {elapsed} s  {temp}°C"'],
+  on_call_end:['t_tipo.txt="Fin · {dur} s"','t_log1.txt="{log1:.50}"','t_log2.txt="{log2:.50}"','t_log3.txt="{log3:.50}"','t_log4.txt="{log4:.50}"','t_log5.txt="{log5:.50}"'],
+  on_sds:['page 4','t_sfreq.txt="{freq_line:.45}"','t_sds.txt="{callsign}  {name:.22}"','t_hora.txt="{date} {time}"','t_smg.txt="{sds1}"','t_smg2.txt="{sds2}"','t_smg3.txt="{sds3}"','t_smg4.txt="{sds4}"','t_smg5.txt="{sds5}"'],
+  on_emergency:['page 3','t_emerg_call.txt="{callsign} {name:.22}"','t_emerg_issi.txt="ISSI: {issi}"','t_emerg_tg.txt="TG: {dst}"','t_emerg_gps.txt="GPS: --"','t_ecalle.txt=""','t_epob.txt="{region:.40}"','t_emerg_hora.txt="{date} {time_s}"'],on_register:[]};
+const NX_VARS=[['callsign','indicativo que habla'],['name','nombre (users.csv)'],['issi','ISSI'],['gssi','TG'],['ts','timeslot'],['source','RF o RED'],['dur','duración (fin)'],['text','texto del SDS'],['dst','destino SDS'],
+ ['station_callsign','indicativo de la estación'],['station_name','nombre de la estación'],['location','ubicación'],['profile','perfil activo'],['mcc','MCC'],['mnc','MNC'],['freq_dl','frecuencia DL'],['freq_ul','frecuencia UL'],
+ ['ip','IP de la Pi'],['temp','temperatura'],['time','hora'],['date','fecha'],['online','terminales online'],['calls_today','llamadas hoy'],
+ ['pais','país (por prefijo)'],['region','provincia (users.csv) o zona EA'],['tipo','tipo de llamada'],['time_s','hora con segundos'],['elapsed','segundos de llamada'],['volt','voltaje de la Pi'],['freq_line','DL y UL'],
+ ['hist1','último tráfico'],['hist2','penúltimo tráfico'],['log1','historial 1…5 (log1…log5)'],['sds1','línea 1…5 del SDS (sds1…sds5)']];
+$('#nxTpl').onclick=()=>{NX_MAP.forEach(([i,k])=>$(i).value=NX_TPL[k].join('\n'));$('#nxRef').value=5;$('#nxPost').value=20;$('#nxSdsS').value=15;$('#nxEmS').value=25;$('#nxLc').value=30;toast('Plantilla EA8DLF cargada (pulsa Guardar)')};
+async function nxTest(body){if(DEMO){toast('Demo: en la Pi esto se envía a la pantalla');return}
+  if(!AUTH){$('#login').classList.add('on');return}
+  const r=await fetch('api/nextion/test',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Basic '+AUTH},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));const o=$('#nxOut');o.hidden=false;o.textContent=j.ok?'Enviado:\n'+j.sent.join('\n'):'Error: '+(j.error||r.status)}
+$$('[data-nxt]').forEach(b=>b.onclick=()=>nxTest({event:b.dataset.nxt}));
+$('#nxSend').onclick=()=>{const c=$('#nxCmd').value.trim();if(c)nxTest({cmds:[c]})};
+function renderGains(){$('#gList').innerHTML=gains.map(([k,v],i)=>`<div class="grow"><input data-gk="${i}" value="${esc(k)}" placeholder="rx_gain_lna"><span class="unit"><input data-gv="${i}" type="number" step="0.5" value="${esc(v)}"><i>dB</i></span><button class="btn d" data-gd="${i}" aria-label="Quitar">×</button></div>`).join('')||'<div class="hint" style="margin-bottom:8px">Sin etapas: ganancias por defecto del driver</div>';
+  $$('[data-gk]').forEach(e=>e.oninput=()=>gains[e.dataset.gk][0]=e.value.trim());
+  $$('[data-gv]').forEach(e=>e.oninput=()=>gains[e.dataset.gv][1]=+e.value);
+  $$('[data-gd]').forEach(e=>e.onclick=()=>{gains.splice(+e.dataset.gd,1);renderGains()})}
+$('#gSx').onclick=()=>{const have=new Set(gains.map(g=>g[0]));[['rx_gain_lna',42],['rx_gain_pga',16],['tx_gain_dac',9],['tx_gain_mixer',30]].forEach(g=>{if(!have.has(g[0]))gains.push(g)});renderGains();toast('Ajusta los valores y guarda')};
+$('#gLime').onclick=()=>{const have=new Set(gains.map(g=>g[0]));[['rx_gain_lna',30],['rx_gain_tia',9],['rx_gain_pga',12],['tx_gain_pad',50],['tx_gain_iamp',0]].forEach(g=>{if(!have.has(g[0]))gains.push(g)});renderGains();toast('Ajusta los valores y guarda')};
+$('#gAdd').onclick=()=>{gains.push(['rx_gain_lna',30]);renderGains()};
+$('#tmDefaults').onclick=()=>{renderFields('#tmCall','timers',TM_DEF,TM_CALL);renderFields('#tmBrew','timers',TM_DEF,TM_BREW);renderTmInfo();toast('Valores por defecto cargados (pulsa Guardar)')};
+const nums=t=>t.split(/[,\s]+/).filter(Boolean).map(Number).filter(n=>Number.isInteger(n));
+$('#ajView').onclick=async()=>{const o=$('#ajOut');o.hidden=false;
+  if(DEMO){o.textContent='En la Raspberry aquí verás el config.toml completo que genera EA Station.';return}
+  if(!AUTH){$('#login').classList.add('on');return}
+  const r=await fetch('api/engine-config',{headers:{'Authorization':'Basic '+AUTH}});o.textContent=r.ok?await r.text():'Error '+r.status};
+
+function payload(kind){
+  if(kind==='freq')return{rf:{dl_freq_hz:Math.round(parseFloat($('#fDl').value)*1e6),duplex_hz:Math.round(parseFloat($('#fDx').value)*1e6)},cell:{freq_offset:+$('#fOff').value,duplex_spacing:Math.max(0,Math.min(7,+$('#fDxi').value||0))}};
+  if(kind==='hw'){const g={};gains.forEach(([k,v])=>{if(k)g[k]=v});
+    return{rf:{enabled:$('#rEn').checked,device:$('#rDev').value.trim(),ppm_err:+$('#rPpm').value||0,sample_rate:+$('#rSr').value||0,rx_antenna:$('#rRxa').value.trim(),tx_antenna:$('#rTxa').value.trim(),gains:g}}}
+  if(kind==='nx'){const L=i=>$(i).value.split('\n').map(x=>x.trim()).filter(Boolean);
+    return{nextion:{enabled:$('#nxEn').checked,port:$('#nxPort').value.trim(),baud:+$('#nxBaud').value,refresh_secs:+$('#nxRef').value||10,encoding:$('#nxEnc').value,
+      post_call_secs:+$('#nxPost').value||0,sds_secs:+$('#nxSdsS').value||15,emergency_secs:+$('#nxEmS').value||25,sds_line_chars:+$('#nxLc').value||30,
+      ...Object.fromEntries(NX_MAP.map(([i,k])=>[k,L(i)]))}}}
+  if(kind==='timers')return{timers:Object.assign(readFields('timers',TM_CALL),readFields('timers',TM_BREW))};
+  if(kind==='adj'){const cell=readFields('cell',AJ_CELL);
+    cell.local_ssi_ranges=cell.local_ssi_ranges.split(',').map(x=>x.trim()).filter(Boolean).map(r=>r.split('-').map(Number)).filter(r=>r.length===2&&r.every(Number.isInteger));
+    Object.assign(cell,readFields('cell',AJ_HOME));cell.flags=readFields('flags',AJ_FLAGS);cell.reselect=readFields('res',AJ_RES);cell.issi_whitelist=nums($('#ajWl').value);
+    return{cell,advanced:{extra_toml:$('#ajExtra').value}}}
+  if(kind==='station')return{apply:false,station:{name:$('#sName').value,callsign:$('#sCs').value.toUpperCase(),location:$('#sLoc').value,lat:+$('#sLat').value||0,lon:+$('#sLon').value||0}};
+}
+async function post(url,body){
+  if(DEMO){applyLocal(url,body);toast('Demo: cambio aplicado solo en pantalla');return true}
+  if(!AUTH){pending=[url,body];$('#login').classList.add('on');return false}
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Basic '+AUTH},body:JSON.stringify(body)});
+  if(r.status===401){AUTH=null;pending=[url,body];$('#login').classList.add('on');return false}
+  const j=await r.json().catch(()=>({}));toast(j.ok?'Hecho ✓':'Error: '+(j.msg||j.error||r.status));
+  if(j.ok&&/config|calibration|profiles/.test(url)){CFG=null;fetchState()}return j.ok}
+function applyLocal(url,b){
+  if(url.includes('profiles')){const L=CFG.profiles;
+    if(url.endsWith('delete'))CFG.profiles=L.filter(p=>p.id!==b.id);
+    if(url.endsWith('save')){const p={...b.profile};if(!p.id){p.id=p.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+Date.now()%1000;L.push(p)}
+      else{const o=L.find(x=>x.id===p.id);if(p.core_pass==='••••')p.core_pass=o.core_pass;Object.assign(o,p)}if(b.activate)b={id:p.id},url='activate'}
+    if(url.endsWith('activate')){const p=CFG.profiles.find(x=>x.id===b.id);
+      Object.assign(CFG.network,{mcc:p.mcc,mnc:p.mnc,core_host:p.core_host,core_port:p.core_port,core_user:p.core_user});
+      if(p.talkgroups.length)CFG.talkgroups=[...p.talkgroups];CFG.active_profile=p.id;
+      ST.events.unshift({t:Date.now()/1000,kind:'config',text:'Perfil activo: '+p.name})}
+    renderProfiles();render();return}
+  for(const k in b){if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&CFG[k])Object.assign(CFG[k],b[k]);else if(k!=='apply')CFG[k]=b[k]}render()}
+$$('[data-save]').forEach(b=>b.onclick=()=>post('api/config',payload(b.dataset.save)));
+$$('[data-svc]').forEach(b=>b.onclick=()=>{if(b.dataset.svc!=='stop'||confirmBox('¿Suspender la BTS? La radio deja de emitir; el panel sigue funcionando y puedes volver a arrancarla.'))post('api/service/'+b.dataset.svc,{})});
+$('#reboot').onclick=()=>{if(confirmBox('¿Reiniciar la Raspberry?'))post('api/reboot',{})};
+$('#poweroff').onclick=()=>{if(confirmBox('¿Apagar la Raspberry? Para volver a encenderla tendrás que quitar y poner la alimentación.'))post('api/poweroff',{})};
+/* ---------- last heard ---------- */
+let LHD={rows:[],tgs:[],total:0},LHU=false,lhT=null;
+const lhOn=()=>$('#v-lh').classList.contains('on');
+function fmtWhen(t){const d=new Date(t*1000),n=new Date();const hm=d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  return d.toDateString()===n.toDateString()?hm:d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit'})+' '+hm}
+const modeTag=r=>r.mode==='dmr'?'<span class="tagx dmr">DMR</span> ':(MODE()!=='tetra'?'<span class="tagx tet">TETRA</span> ':'');
+const MODE=()=>((CFG||ST&&ST.config||{}).radio||{}).mode||'tetra';
+function lhRow(r,live){const src=modeTag(r)+(r.source==='red'?'<span class="tagx">RED</span>':'<span class="tagx rf">RF</span>');
+  const loc=[r.city,r.region,r.country].filter(Boolean).join(', ');
+  return `<tr class="${live?'live':''}"><td class="mono hint">${live?'<span class="tagx air">EN EL AIRE</span>':fmtWhen(r.start)}</td><td>${flag(r)}<b>${esc(r.callsign)}</b><div class="hint mono" style="font-size:11px">${esc(r.issi)}</div></td>
+    <td class="wrap">${esc(r.name||'')}</td><td class="wrap hint">${esc(loc)}</td><td class="mono">TG ${esc(r.gssi)}</td>
+    <td class="mono">${live?'<span class="lhlive" data-s="'+r.since+'"></span>':(r.dur??'')+' s'}</td><td>${src} <span class="hint mono">TS${esc(r.ts)}</span></td>${LHU?`<td class="mono">${r.count||1}</td>`:''}</tr>`}
+function lhRender(){
+  const f={tg:$('#lhTg').value,src:$('#lhSrc').value,q:$('#lhQ').value.trim().toLowerCase()};
+  const live=Object.entries(ST&&ST.timeslots||{}).filter(([n,s])=>s&&s.use==='voz'&&s.issi).map(([n,s])=>({...s,ts:n})).concat(dmrLive())
+    .filter(s=>!$('#lhMode').value||($('#lhMode').value==='dmr')===(s.mode==='dmr'))
+    .filter(s=>(!f.tg||s.gssi===f.tg)&&(!f.src||s.source===f.src)&&(!f.q||[s.callsign,s.name,s.city,s.country,s.issi].join(' ').toLowerCase().includes(f.q)));
+  $('#lhCntH').hidden=!LHU;
+  $('#lhTable').innerHTML=live.map(s=>lhRow(s,true)).join('')+LHD.rows.map(r=>lhRow(r)).join('');
+  $('#lhEmpty').textContent=LHD.rows.length||live.length?'':'Todavía no hay transmisiones guardadas.';
+  $('#lhInfo').textContent=LHD.total?LHD.total.toLocaleString('es-ES')+' pases guardados · '+LHD.keep_days+' días':'';
+  const cur=$('#lhTg').value;$('#lhTg').innerHTML='<option value="">Todos los TG</option>'+LHD.tgs.map(t=>`<option value="${esc(t)}">TG ${esc(t)}</option>`).join('');$('#lhTg').value=cur;
+  if(!lhRender._f&&LHD.keep_days){lhRender._f=1;$('#lhDays').value=LHD.keep_days}}
+async function lhLoad(){
+  if(DEMO){const rows=ST.events.filter(e=>e.kind==='call_end').map((e,i)=>({...e,id:i,start:e.t-(e.dur||0),count:1}));
+    LHD={rows:LHU?rows.filter((r,i,a)=>a.findIndex(x=>x.issi===r.issi)===i).map(r=>({...r,count:rows.filter(x=>x.issi===r.issi).length})):rows,tgs:[...new Set(rows.map(r=>r.gssi))],total:rows.length,keep_days:90};lhRender();return}
+  const q=new URLSearchParams({limit:'200',unique:LHU?'1':'0',tg:$('#lhTg').value,source:$('#lhSrc').value,mode:$('#lhMode').value,q:$('#lhQ').value.trim()});
+  try{LHD=await(await fetch('api/lastheard?'+q)).json();lhRender()}catch(e){}}
+function lhIn(r){LHH.unshift(r);LHH.length=Math.min(LHH.length,8);if(ST)homeLh();if(!lhOn())return;const f=$('#lhTg').value||$('#lhSrc').value||$('#lhQ').value.trim();
+  if(f||LHU){lhLoad();return}LHD.rows.unshift(r);LHD.rows.length=Math.min(LHD.rows.length,200);LHD.total++;
+  if(!LHD.tgs.includes(r.gssi))LHD.tgs.push(r.gssi);lhRender()}
+$$('[data-lhm]').forEach(b=>b.onclick=()=>{LHU=b.dataset.lhm==='1';$$('[data-lhm]').forEach(x=>x.classList.toggle('on',x===b));lhLoad()});
+$('#lhTg').onchange=lhLoad;$('#lhSrc').onchange=lhLoad;$('#lhMode').onchange=lhLoad;$('#lhQ').oninput=()=>{clearTimeout(lhT);lhT=setTimeout(lhLoad,300)};
+
+setInterval(()=>{if(!lhOn())return;$$('.lhlive').forEach(x=>x.textContent=(Date.now()/1000-x.dataset.s).toFixed(1)+' s')},250);
+$('#lhSave').onclick=async()=>{if(await post('api/lastheard/settings',{keep_days:+$('#lhDays').value||90}))lhLoad()};
+$('#lhClear').onclick=async()=>{if(confirmBox('¿Borrar todo el historial de Last Heard?')&&await post('api/lastheard/clear',{}))lhLoad()};
+
+/* ---------- terminales ---------- */
+let TM_MODE='all',TM_SEL=null,TM_H=24;
+const fmtDay=t=>t?fmtWhen(t):'—';
+function tmBadge(i){const c=(CFG||ST&&ST.config||{}).cell||{};
+  return (c.issi_blocklist||[]).map(String).includes(i)?' <span class="tagx" style="background:rgba(255,92,122,.18);color:var(--bad)">BLOQUEADO</span>':(c.issi_whitelist||[]).map(String).includes(i)?' <span class="tagx rf">PERMITIDO</span>':''}
+function termTable(){const q=$('#tmQ').value.trim().toLowerCase();
+  const L=ST.terminals.filter(t=>(TM_MODE==='all'||t.online)&&(!q||[t.callsign,t.name,t.issi,t.city,t.country].join(' ').toLowerCase().includes(q)));
+  $('#termTable').innerHTML=L.map(t=>`<tr data-issi="${esc(t.issi)}" class="${t.issi===TM_SEL?'sel':''}"><td><span class="dot ${t.online?'ok':''}" style="display:inline-block" title="${t.online?'conectado':'desconectado'}"></span></td>
+    <td>${flag(t)}<b>${esc(t.callsign)}</b>${tmBadge(t.issi)}<div class="hint mono" style="font-size:11px">${esc(t.issi)}</div></td><td class="wrap">${esc(t.name||'')}</td>
+    <td class="wrap hint">${esc([t.city,t.region,t.country].filter(Boolean).join(', '))}</td>
+    <td>${t.online?bars(t.rssi):''} <span class="hint mono">${t.online?(t.rssi_dbfs!=null?t.rssi_dbfs+' dBFS':t.rssi!=null?t.rssi+' dBm':''):''}</span></td>
+    <td class="hint">${fmtDay(t.first)}</td><td class="hint">${t.online?ago(t.last):fmtDay(t.last)}</td><td class="mono">${t.regs||0}</td></tr>`).join('')||'<tr><td colspan="8" class="hint">Ningún terminal</td></tr>';
+  $$('#termTable tr[data-issi]').forEach(r=>r.onclick=()=>tmOpen(r.dataset.issi))}
+async function tmOpen(issi){TM_SEL=issi;termTable();tmAccess();const t=ST.terminals.find(x=>x.issi===issi)||{issi};
+  $('#tmDet').hidden=false;$('#tmDetT').innerHTML=`${flag(t)}${esc(t.callsign||issi)} <span class="hint" style="text-transform:none;letter-spacing:0">${esc(t.name||'')} · ISSI ${esc(issi)}</span>`;
+  let d;if(DEMO){const now=Date.now()/1000,pts=Array.from({length:120},(_,i)=>[now-(120-i)*TM_H*30,+(-70+12*Math.sin(i/9)+Math.random()*5).toFixed(1)]);
+    d={points:pts,min:Math.min(...pts.map(p=>p[1])),max:Math.max(...pts.map(p=>p[1])),avg:-70,kind:'dBFS',calls:12,seconds:96,last_call:now-600}}
+  else{try{d=await(await fetch('api/terminal?issi='+encodeURIComponent(issi)+'&hours='+TM_H)).json()}catch(e){return}}
+  const k=(l,v,s2)=>`<div class="kpi"><div class="l">${l}</div><div class="v" style="font-size:20px">${v}</div><div class="s">${s2||''}</div></div>`;
+  $('#tmKpi').innerHTML=k('Señal media',d.avg!=null?d.avg+' '+d.kind:'—',d.points.length+' medidas')+k('Mejor / peor',d.max!=null?d.max+' / '+d.min:'—',d.kind)+
+    k('Pases',d.calls,fmtDur(d.seconds)+' en total')+k('Último pase',d.last_call?fmtWhen(d.last_call):'—','');
+  const P=d.points,W=600,H=180,sv=$('#tmChart');sv.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  if(P.length<2){sv.innerHTML=`<text x="6" y="${H/2}" fill="var(--dim)" font-size="12">Sin medidas de señal en este periodo</text>`;$('#tmNote').textContent='';}
+  else{const t0=Date.now()/1000-TM_H*3600,t1=Date.now()/1000,lo=Math.floor(Math.min(...P.map(p=>p[1]))/5)*5-5,hi=Math.ceil(Math.max(...P.map(p=>p[1]))/5)*5+5;
+    const X=t=>(t-t0)/(t1-t0)*W,Y=v=>H-14-(v-lo)/(hi-lo)*(H-24);
+    let g='';for(let v=lo;v<=hi;v+=Math.max(5,Math.round((hi-lo)/4/5)*5))g+=`<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="2" y="${Y(v)-3}" fill="var(--dim)" font-size="10" font-family="var(--mono)">${v}</text>`;
+    let path='',prev=null;P.forEach(([t,v])=>{path+=(prev&&t-prev<900?' L':' M')+X(t).toFixed(1)+','+Y(v).toFixed(1);prev=t});
+    sv.innerHTML=g+`<path d="${path}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`+
+      P.map(([t,v])=>`<circle cx="${X(t)}" cy="${Y(v)}" r="6" fill="transparent"><title>${fmtWhen(t)} · ${v} ${d.kind}</title></circle>`).join('');
+    $('#tmNote').textContent='Señal recibida por la BTS ('+d.kind+'), una medida por minuto como mucho. Cuanto más cerca de 0, mejor. Los huecos son ratos sin conectar.'}
+  $('#tmDet').scrollIntoView({behavior:'smooth',block:'nearest'})}
+$$('#tmMode button').forEach(b=>b.onclick=()=>{TM_MODE=b.dataset.m;$$('#tmMode button').forEach(x=>x.classList.toggle('on',x===b));termTable()});
+$$('#tmH button').forEach(b=>b.onclick=()=>{TM_H=+b.dataset.h;$$('#tmH button').forEach(x=>x.classList.toggle('on',x===b));if(TM_SEL)tmOpen(TM_SEL)});
+$('#tmQ').oninput=termTable;
+$('#tmForget').onclick=async()=>{if(!TM_SEL||!confirmBox('¿Olvidar este terminal y su historial de señal? (sus pases en Last Heard se quedan)'))return;
+  if(await post('api/terminals/forget',{issi:TM_SEL})){TM_SEL=null;$('#tmDet').hidden=true;fetchState()}};
+
+/* ---------- SDS ---------- */
+let SDS_G=false;
+function sdsWho(){const v=$('#sdsDest').value.trim();if(SDS_G){$('#sdsWho').textContent=v?'TG '+v:'';return}
+  const t=ST&&ST.terminals.find(x=>x.issi===v);$('#sdsWho').innerHTML=t?flag(t)+esc(t.callsign+(t.name?' · '+t.name:''))+(t.online?'':' <span class="warn">(desconectado)</span>'):''}
+function sdsFill(){const o=SDS_G?(CFG&&CFG.talkgroups||[]).map(t=>`<option value="${t}">TG ${t}</option>`):(ST?ST.terminals:[]).filter(t=>t.online).map(t=>`<option value="${esc(t.issi)}">${esc(t.callsign)} ${esc(t.name||'')}</option>`);
+  $('#sdsList').innerHTML=o.join('')}
+$$('#sdsKind button').forEach(b=>b.onclick=()=>{SDS_G=b.dataset.g==='1';$$('#sdsKind button').forEach(x=>x.classList.toggle('on',x===b));$('#sdsDest').placeholder=SDS_G?'TG (p. ej. 214)':'ISSI';sdsFill();sdsWho()});
+$('#sdsDest').oninput=sdsWho;$('#sdsDest').onfocus=sdsFill;
+$('#sdsText').oninput=()=>$('#sdsCnt').textContent=$('#sdsText').value.length;
+$('#sdsText').onkeydown=e=>{if(e.key==='Enter')$('#sdsSend').click()};
+$('#sdsSend').onclick=async()=>{const d=$('#sdsDest').value.trim(),t=$('#sdsText').value.trim();if(!/^\d+$/.test(d)||!t){toast('Pon destino y texto');return}
+  if(await post('api/sds',{dest:d,group:SDS_G,text:t})){$('#sdsText').value='';$('#sdsCnt').textContent='0'}};
+function sdsTo(issi){go('act');SDS_G=false;$$('#sdsKind button').forEach(x=>x.classList.toggle('on',x.dataset.g==='0'));$('#sdsDest').value=issi;sdsWho();$('#sdsText').focus()}
+
+/* ---------- acceso de terminales ---------- */
+function tmAccess(){if(!TM_SEL||!CFG)return;const c=CFG.cell||{},wl=(c.issi_whitelist||[]).map(String),bl=(c.issi_blocklist||[]).map(String);
+  const al=wl.includes(TM_SEL),bk=bl.includes(TM_SEL),t=ST.terminals.find(x=>x.issi===TM_SEL)||{};
+  $('#tmAllow').textContent=al?'Quitar de permitidos':'Permitir';$('#tmBlock').textContent=bk?'Desbloquear':'Bloquear';
+  $('#tmKick').hidden=!t.online;
+  $('#tmAcc').innerHTML=(wl.length?`Red con lista de permitidos (${wl.length}): solo entran esos terminales. `:'Red abierta: puede entrar cualquier terminal. ')+
+    (bk?'<b class="crit">Este terminal está bloqueado</b>: se le expulsa cada vez que intenta entrar.':al?'<b class="ok">Este terminal está en permitidos.</b>':'')}
+async function tmAct(a){if(!TM_SEL)return;
+  if(a==='allow'&&!(CFG.cell.issi_whitelist||[]).length&&!confirmBox('Al permitir el primero, la red pasa a ser SOLO para permitidos: los demás terminales no podrán entrar. ¿Seguir?'))return;
+  if(a==='unallow'&&(CFG.cell.issi_whitelist||[]).length===1&&!confirmBox('Era el único permitido: la red volverá a quedar abierta a todos. ¿Seguir?'))return;
+  if(a==='block'&&!confirmBox('¿Bloquear este terminal? Se le expulsará cada vez que intente entrar.'))return;
+  if(await post('api/terminals/access',{issi:TM_SEL,action:a})){CFG=null;await fetchState();tmAccess();termTable()}}
+$('#tmSds').onclick=()=>TM_SEL&&sdsTo(TM_SEL);
+const dgna=async attach=>{const g=$('#dgTg').value.trim();if(!TM_SEL||!/^\d+$/.test(g)){toast('Pon el número de TG');return}
+  await post('api/dgna',{issi:TM_SEL,gssi:g,attach,mnemonic:$('#dgName').value.trim()})};
+$('#dgAdd').onclick=()=>dgna(true);$('#dgDel').onclick=()=>dgna(false);
+$('#dgTg').onfocus=()=>{$('#dgList').innerHTML=((CFG||{}).talkgroups||[]).map(t=>`<option value="${t}">TG ${t}</option>`).join('')};
+$('#tmKick').onclick=()=>{if(confirmBox('¿Expulsar este terminal ahora? Podrá volver a registrarse.'))tmAct('kick')};
+$('#tmAllow').onclick=()=>tmAct((CFG.cell.issi_whitelist||[]).map(String).includes(TM_SEL)?'unallow':'allow');
+$('#tmBlock').onclick=()=>tmAct((CFG.cell.issi_blocklist||[]).map(String).includes(TM_SEL)?'unblock':'block');
+
+/* ---------- varias celdas ---------- */
+let MC=[];
+function mcFill(){const m=(CFG||{}).multicell||{enabled:false,cells:[]};$('#mcEn').checked=!!m.enabled;
+  MC=(m.cells||[]).map(x=>({id:x.id,enabled:x.enabled!==false,device:x.device||'',dl_mhz:(x.dl_freq_hz/1e6).toFixed(4),duplex_mhz:((x.duplex_hz??CFG.rf.duplex_hz)/1e6).toFixed(3),colour_code:x.colour_code??'',location_area:x.location_area||'',ppm_err:x.ppm_err??''}));mcRows()}
+function mcRows(){$('#mcBox').style.opacity=$('#mcEn').checked?1:.5;
+  $('#mcRows').innerHTML=MC.map((x,i)=>`<tr><td><input type="number" min="1" max="7" value="${x.id}" data-mc="${i}:id" style="width:60px"></td><td><input type="checkbox" ${x.enabled?'checked':''} data-mc="${i}:enabled"></td>
+    <td><input value="${esc(x.device)}" placeholder="driver=lime,serial=…" data-mc="${i}:device" style="min-width:180px"></td><td><input value="${esc(x.dl_mhz)}" data-mc="${i}:dl_mhz" style="width:100px"></td>
+    <td><input value="${esc(x.duplex_mhz)}" data-mc="${i}:duplex_mhz" style="width:90px"></td><td><input type="number" value="${esc(x.colour_code)}" data-mc="${i}:colour_code" style="width:70px"></td>
+    <td><input type="number" value="${esc(x.location_area)}" data-mc="${i}:location_area" style="width:80px"></td><td><input value="${esc(x.ppm_err)}" data-mc="${i}:ppm_err" style="width:70px"></td>
+    <td><button class="btn d" style="padding:4px 10px" data-mcd="${i}">✕</button></td></tr>`).join('')||'<tr><td colspan="9" class="hint">Ninguna celda extra</td></tr>';
+  $$('[data-mc]').forEach(e=>e.oninput=e.onchange=()=>{const [i,k]=e.dataset.mc.split(':');MC[+i][k]=e.type==='checkbox'?e.checked:e.value});
+  $$('[data-mcd]').forEach(e=>e.onclick=()=>{MC.splice(+e.dataset.mcd,1);mcRows()})}
+$('#mcEn').onchange=mcRows;
+$('#mcAdd').onclick=()=>{const used=MC.map(x=>+x.id),id=[1,2,3,4,5,6,7].find(n=>!used.includes(n));if(!id){toast('Máximo 7 celdas extra');return}
+  MC.push({id,enabled:true,device:'',dl_mhz:((CFG.rf.dl_freq_hz+25000*id)/1e6).toFixed(4),duplex_mhz:(CFG.rf.duplex_hz/1e6).toFixed(3),colour_code:CFG.cell.colour_code,location_area:'',ppm_err:''});mcRows()};
+$('#mcSave').onclick=async()=>{if($('#mcEn').checked&&!confirmBox('Varias celdas es experimental. Se reiniciará la BTS. ¿Seguir?'))return;
+  if(await post('api/multicell',{enabled:$('#mcEn').checked,cells:MC.map(x=>({...x,id:+x.id,colour_code:+x.colour_code||undefined,location_area:+x.location_area||0}))})){CFG=null;fetchState()}};
+
+/* ---------- asistente ---------- */
+let WZ={i:0,d:null,shown:false};
+const WZ_STEPS=['acceso','claves','estacion','sdr','radio','red','fin'];
+function wzOpen(){if(WZ.shown||DEMO)return;WZ.shown=true;const c=CFG||ST.config;
+  WZ.d={user:'admin',cur:'eastation',pw:'',pw2:'',ospw:'',callsign:c.station.callsign==='N0CALL'?'':c.station.callsign,name:c.station.name,location:c.station.location,lat:c.station.lat||'',lon:c.station.lon||'',
+    device:c.rf.device||'driver=sx',dl:(c.rf.dl_freq_hz/1e6).toFixed(4),dx:(c.rf.duplex_hz/1e6).toFixed(3),ppm:c.rf.ppm_err||0,enable:true,
+    host:c.network.core_host||'',port:c.network.core_port||443,tls:c.network.core_tls!==false,nuser:c.network.core_user||'',npass:'',mcc:c.network.mcc,mnc:c.network.mnc,tgs:(c.talkgroups||[]).join(', '),devs:null};
+  WZ.i=AUTH?1:0;wzShow();$('#wiz').classList.add('on')}
+const wzIn=(k,l,attr='',h='')=>`<label>${l}<input data-wz="${k}" value="${esc(WZ.d[k])}" ${attr}>${h?`<span class="hint">${h}</span>`:''}</label>`;
+function wzShow(){const d=WZ.d,st=WZ_STEPS[WZ.i];$('#wzStep').textContent=(WZ.i+1)+' / '+WZ_STEPS.length;$('#wzErr').textContent='';
+  $('#wzBack').hidden=WZ.i===0;$('#wzNext').textContent=st==='fin'?'Terminar y aplicar':'Siguiente';
+  const B={acceso:`<p>Bienvenido a <b>EA Station</b>. En unos pasos dejamos la BTS lista. Entra con la cuenta del panel (de fábrica: <span class="mono">admin</span> / <span class="mono">eastation</span>).</p><div class="form">${wzIn('user','Usuario')}${wzIn('cur','Contraseña','type="password"')}</div>`,
+    claves:`<p>Cambia la contraseña de fábrica del panel${ST.setup&&ST.setup.default_pass?' (<b>obligatorio</b>)':''}. Mínimo 6 caracteres.</p><div class="form">${wzIn('pw','Nueva contraseña del panel','type="password" autocomplete="new-password"')}${wzIn('pw2','Repítela','type="password" autocomplete="new-password"')}</div>
+      <p class="hint" style="margin-top:10px">Opcional: nueva contraseña del usuario de la Raspberry (el de SSH).</p><div class="form">${wzIn('ospw','Contraseña SSH (opcional)','type="password" autocomplete="new-password"')}</div>`,
+    estacion:`<div class="form">${wzIn('callsign','Indicativo','style="text-transform:uppercase"')}${wzIn('name','Nombre de la estación')}${wzIn('location','Ubicación','','p. ej. Sevilla')}<span></span>${wzIn('lat','Latitud','type="number" step="any"')}${wzIn('lon','Longitud','type="number" step="any"')}</div>`,
+    sdr:`<p>Elige el SDR. Pulsa <b>Buscar</b> para ver los conectados o escríbelo a mano.</p><div class="btns" style="margin-top:0"><button class="btn" id="wzFind">Buscar SDR</button></div><div class="list" id="wzDevs">${(d.devs||[]).map((x,i)=>`<label class="row" style="flex-direction:row;cursor:pointer"><input type="radio" name="wzdev" value="${i}" ${x.args===d.device?'checked':''}><div class="main"><b>${esc(x.label)}</b><div class="sub mono">${esc(x.args)}</div></div></label>`).join('')}</div><div class="form">${wzIn('device','Dispositivo (device)','spellcheck="false"','SXceiver: driver=sx · LimeSDR: driver=lime')}</div>`,
+    radio:`<div class="form">${wzIn('dl','Frecuencia de bajada DL (MHz)','inputmode="decimal"','La que escuchan los walkies')}${wzIn('dx','Dúplex (MHz)','inputmode="decimal"','UL = DL + dúplex. Estándar: −10, −7, −8, −5, −9,5 o 0')}${wzIn('ppm','Corrección PPM','inputmode="decimal"')}</div>
+      <label class="sw" style="margin-top:10px"><input type="checkbox" data-wz="enable" ${d.enable?'checked':''}><span>Poner la radio en el aire al terminar</span></label>`,
+    red:`<p>Servidor Brew (core TETRA) al que se conecta la BTS. Si aún no tienes, déjalo vacío.</p><div class="form">${wzIn('host','Servidor','spellcheck="false"','p. ej. brewcore.midominio.net')}${wzIn('port','Puerto','type="number"')}${wzIn('nuser','Usuario (ISSI de la BTS)')}${wzIn('npass','Clave','type="password"')}${wzIn('mcc','MCC','type="number"')}${wzIn('mnc','MNC','type="number"')}${wzIn('tgs','Talkgroups','','separados por comas')}</div>
+      <label class="sw" style="margin-top:10px"><input type="checkbox" data-wz="tls" ${d.tls?'checked':''}><span>Conexión segura (TLS)</span></label>`,
+    fin:`<p>Resumen:</p><div class="hlst"><span class="k">Estación</span><span>${esc(d.callsign)} · ${esc(d.name)}</span><span class="k">SDR</span><span class="mono">${esc(d.device)}</span>
+      <span class="k">Frecuencias</span><span>DL ${esc(d.dl)} · UL ${(parseFloat(d.dl)+parseFloat(d.dx)).toFixed(4)} MHz</span><span class="k">Brew</span><span>${d.host?esc(d.host+':'+d.port):'sin servidor'}</span>
+      <span class="k">Radio</span><span>${d.enable?'en el aire al terminar':'apagada'}</span></div><p class="hint" style="margin-top:10px">Al terminar se guarda todo y se reinicia la BTS. Todo se puede cambiar después en el panel.</p>`}[st];
+  $('#wzBody').innerHTML=B;
+  $$('[data-wz]').forEach(e=>e.oninput=e.onchange=()=>{WZ.d[e.dataset.wz]=e.type==='checkbox'?e.checked:e.value});
+  $$('[name=wzdev]').forEach(e=>e.onchange=()=>{WZ.d.device=d.devs[+e.value].args;$('[data-wz=device]').value=WZ.d.device});
+  const f=$('#wzFind');if(f)f.onclick=async()=>{f.textContent='Buscando…';try{const r=await fetch('api/sdr/find',{headers:{'Authorization':'Basic '+AUTH}});const j=await r.json();d.devs=j.devices||[];
+    if(!d.devs.length)toast('No se encontró ningún SDR'+(j.error?': '+j.error:''));}catch(e){}wzShow()}}
+async function wzNext(){const d=WZ.d,st=WZ_STEPS[WZ.i],err=m=>{$('#wzErr').textContent=m;return false};
+  if(st==='acceso'){const a=btoa(d.user+':'+d.cur);const r=await fetch('api/login',{method:'POST',headers:{'Authorization':'Basic '+a}});if(!r.ok)return err('Usuario o contraseña incorrectos');AUTH=a;sessionStorageSet('ea_auth',AUTH)}
+  if(st==='claves'){if((d.pw||ST.setup.default_pass)&&(d.pw.length<6||d.pw==='eastation'))return err('La contraseña debe tener 6 caracteres o más y no puede ser la de fábrica');if(d.pw!==d.pw2)return err('Las contraseñas no coinciden')}
+  if(st==='estacion'&&!d.callsign.trim())return err('Pon tu indicativo');
+  if(st==='radio'){const f=parseFloat(String(d.dl).replace(',','.'));if(!(f>=380&&f<=480))return err('La frecuencia DL debe estar entre 380 y 480 MHz')}
+  if(st==='fin'){const n=v=>parseFloat(String(v).replace(',','.'));
+    const body={password:d.pw,os_password:d.ospw,station:{callsign:d.callsign,name:d.name,location:d.location,lat:n(d.lat)||0,lon:n(d.lon)||0},
+      rf:{device:d.device,dl_freq_hz:Math.round(n(d.dl)*1e6),duplex_hz:Math.round(n(d.dx)*1e6),ppm_err:n(d.ppm)||0,enabled:d.enable},
+      network:{host:d.host.trim(),port:+d.port||443,tls:d.tls,user:d.nuser,pass:d.npass,mcc:+d.mcc,mnc:+d.mnc,talkgroups:d.tgs}};
+    $('#wzNext').disabled=true;const r=await fetch('api/setup',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Basic '+AUTH},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));$('#wzNext').disabled=false;if(!j.ok)return err(j.error||j.msg||'Error');
+    if(d.pw){AUTH=btoa(d.user+':'+d.pw);sessionStorageSet('ea_auth',AUTH)}$('#wiz').classList.remove('on');toast(j.msg||'Hecho ✓');CFG=null;fetchState();return}
+  WZ.i++;wzShow()}
+$('#wzNext').onclick=wzNext;$('#wzBack').onclick=()=>{WZ.i=Math.max(0,WZ.i-1);wzShow()};
+$('#wzSkip').onclick=async()=>{$('#wiz').classList.remove('on');if(AUTH)await fetch('api/setup/skip',{method:'POST',headers:{'Authorization':'Basic '+AUTH}})};
+
+/* ---------- servicios ---------- */
+const SV_DEF={
+ sdscmd:['#svCmd',[['enabled','Activado','bool'],['authorized_issis','ISSI autorizados','text','Separados por comas. Las órdenes de otros se ignoran y quedan en el registro.']]],
+ ustatus:['#svUs',[['enabled','Activado','bool'],['authorized_issis','ISSI autorizados','text','Separados por comas. Solo estos walkies pueden mandar órdenes.']]],
+ wx:['#svWx',[['enabled','Activado','bool'],['service_issi','ISSI del servicio','num','Al que se mandan las peticiones (por defecto 9998).',1,16777215],
+   ['periodic_enabled','Envío periódico','bool'],['periodic_icao','Aeropuerto (ICAO)','text','4 letras, p. ej. LEBA (Córdoba), LEZL (Sevilla).'],
+   ['periodic_issi','Destino del envío periódico','num','',0,16777215],['periodic_is_group','El destino es un TG','bool'],['periodic_interval_secs','Cada','s','Mínimo 300 s.',300,86400]]],
+ aprs_wx:['#svAprs',[['enabled','Activado','bool'],['apikey','Clave API de aprs.fi','text'],['default_call','Estación por defecto','text','Para un APRSWX sin indicativo, p. ej. EA0XXX-13.'],
+   ['max_age_secs','Marcar como antiguo tras','s','0 = nunca.',0,86400],['periodic_enabled','Envío periódico','bool'],['periodic_call','Estación del envío periódico','text','Vacío = la de por defecto.'],
+   ['periodic_dest','Destino del envío periódico','num','',0,16777215],['periodic_is_group','El destino es un TG','bool'],['periodic_interval_secs','Cada','s','Mínimo 300 s.',300,86400]]],
+ dapnet:['#svDap',[['enabled','Activado','bool'],['username','Usuario de hampager.de','text'],['password','Contraseña','pass'],
+   ['sds_dest_issi','Reenviar a (ISSI o TG)','num','',0,16777215],['sds_dest_is_group','El destino es un TG','bool'],['forward_sds','Reenviar como SDS','bool'],
+   ['poll_interval_secs','Consultar cada','s','',10,3600],['api_url','URL de la API','text'],
+   ['rwth_core_enabled','Usar el núcleo RWTH (tiempo real)','bool'],['rwth_core_callsign','Indicativo en el núcleo RWTH','text'],['rwth_core_authkey','Clave del núcleo RWTH','pass']]],
+ geoalarm:['#svGeo',[['enabled','Activado','bool'],['lat','Latitud','°','',-90,90],['lon','Longitud','°','',-180,180],['radius_m','Radio','m','',10,100000],
+   ['cooldown_secs','Sin repetir aviso durante','s','',0,86400],['sds_dest_issi','Avisar a (ISSI o TG)','num','',0,16777215],['sds_dest_is_group','El destino es un TG','bool'],
+   ['tetra_issi_whitelist','Solo estos ISSI','text','Vacío = todos.'],['tetra_issi_blacklist','Excepto estos ISSI','text','']]],
+ sip:['#svSip',[['enabled','Activado','bool'],['remote_host','Servidor Asterisk','text'],['remote_port','Puerto','num','',1,65535],
+   ['service_numbers','Extensiones permitidas','text','Separadas por comas, p. ej. 600, 601.'],['outbound_prefix','Prefijo de salida','text','Lo que se marca delante en el walkie (91 + 600).'],
+   ['strip_outbound_prefix','Quitar el prefijo al llamar','bool'],['inbound_prefix','Prefijo de entrada','text'],['register','Registrarse en Asterisk','bool'],
+   ['auth_user','Usuario','text'],['password','Contraseña','pass'],['local_user','Usuario local','text'],['realm','Realm','text'],
+   ['from_domain','Dominio From','text'],['contact_host','Host de contacto','text'],['bind_port','Puerto local','num','',1,65535],['codec','Códec','text','PCMU o PCMA.']]]};
+const US_ACT={ip:'Responder con la IP',temp:'Responder con la temperatura',info:'Responder con versión, IP y temperatura',kick_all:'Expulsar a todos los terminales',restart:'Reiniciar la BTS',shutdown:'Parar la BTS'};
+let US_CMDS=[];
+function svFill(){const sv=(CFG||{}).services;if(!sv)return;
+  for(const [k,[sel,defs]] of Object.entries(SV_DEF)){const o={...sv[k]};for(const f of ['authorized_issis','tetra_issi_whitelist','tetra_issi_blacklist','service_numbers'])if(Array.isArray(o[f]))o[f]=o[f].join(', ');renderFields(sel,'sv'+k,o,defs)}
+  US_CMDS=(sv.ustatus.commands||[]).map(c=>({...c}));usCmds()}
+function usCmds(){$('#svUsCmds').innerHTML=US_CMDS.map((c,i)=>`<tr><td><input type="number" min="0" max="65535" value="${c.status_code}" data-usc="${i}" style="width:110px"></td>
+  <td><select data-usa="${i}">${Object.entries(US_ACT).map(([a,t])=>`<option value="${a}" ${a===c.action?'selected':''}>${t}</option>`).join('')}</select></td>
+  <td><button class="btn d" style="padding:4px 10px" data-usd="${i}">✕</button></td></tr>`).join('')||'<tr><td colspan="3" class="hint">Sin órdenes</td></tr>';
+  $$('[data-usc]').forEach(e=>e.oninput=()=>US_CMDS[+e.dataset.usc].status_code=+e.value);
+  $$('[data-usa]').forEach(e=>e.onchange=()=>US_CMDS[+e.dataset.usa].action=e.value);
+  $$('[data-usd]').forEach(e=>e.onclick=()=>{US_CMDS.splice(+e.dataset.usd,1);usCmds()})}
+$('#svUsAdd').onclick=()=>{const n=Math.max(61000,...US_CMDS.map(c=>c.status_code))+1;US_CMDS.push({status_code:n,action:'info'});usCmds()};
+$('#svGeoHere').onclick=()=>{const st=(CFG||{}).station||{};if(!st.lat&&!st.lon){toast('La estación no tiene coordenadas (ponlas en Red y perfiles → Estación)');return}
+  $('#x_svgeoalarm_lat').value=st.lat;$('#x_svgeoalarm_lon').value=st.lon};
+$$('[data-svsave]').forEach(b=>b.onclick=async()=>{const k=b.dataset.svsave,data=readFields('sv'+k,SV_DEF[k][1]);if(k==='ustatus')data.commands=US_CMDS;
+  if(await post('api/services',{section:k,data}))setTimeout(()=>{svFill.done=0},0)});
+
+/* ---------- Wi-Fi ---------- */
+let WF=null;
+const sigBars=p=>'<span class="bars">'+[4,7,10,14].map((h,i)=>`<i style="height:${h}px" class="${p>[0,30,55,75][i]?'on':''}"></i>`).join('')+'</span>';
+async function wfLoad(rescan){
+  if(!AUTH&&!DEMO){$('#wfSt').innerHTML='<span class="k">Estado</span><span>Inicia sesión para ver la red</span>';$('#login').classList.add('on');return}
+  if(rescan)$('#wfList').innerHTML='<div class="hint">Buscando redes…</div>';
+  try{const r=await fetch('api/wifi'+(rescan?'?rescan=1':''),{headers:AUTH?{'Authorization':'Basic '+AUTH}:{}});
+    if(r.status===401){AUTH=null;$('#login').classList.add('on');return}WF=await r.json()}catch(e){return}
+  const w=WF;if(!w.available){$('#wfSt').innerHTML='<span class="k">Estado</span><span>NetworkManager (nmcli) no está disponible</span>';return}
+  const wd=(w.devices||[]).find(d=>d.type==='wifi'),ed=(w.devices||[]).find(d=>d.type==='ethernet'),act=(w.networks||[]).find(n=>n.active);
+  const rows=[['Wi-Fi',w.radio==='enabled'?(wd&&wd.state==='connected'?`<span class="ok">Conectada a «${esc(wd.connection)}»</span>`:'<span class="warn">Sin conectar</span>'):'<span class="crit">Apagada</span>'],
+    ['Señal',act?sigBars(act.signal)+' '+act.signal+' %':'—'],['IP Wi-Fi',wd&&wd.ip&&wd.ip.length?esc(wd.ip.join(' ')):'—'],
+    ['Cable (Ethernet)',ed?(ed.state==='connected'?'<span class="ok">Conectado</span> '+esc((ed.ip||[]).join(' ')):'No conectado'):'—']];
+  if(w.busy)rows.push(['En marcha',esc(w.busy)+'…']);
+  $('#wfSt').innerHTML=rows.map(([k,v])=>`<span class="k">${k}</span><span>${v}</span>`).join('');
+  $('#wfRadio').hidden=w.radio==='enabled';$('#wfMsg').textContent=w.msg||w.scan_error||'';
+  $('#wfSaved').innerHTML=(w.saved||[]).map(c=>`<div class="row"><div class="main"><b>${esc(c.name)}</b><div class="sub">${c.device?'en uso':'guardada'} · conexión automática: ${c.auto==='yes'?'sí':'no'}</div></div><button class="btn d" style="padding:5px 10px" data-forget="${esc(c.name)}">Olvidar</button></div>`).join('')||'<div class="hint">Ninguna</div>';
+  $$('[data-forget]').forEach(b=>b.onclick=async()=>{const n=b.dataset.forget;if(confirmBox(`¿Olvidar la red «${n}»?`+(wd&&wd.connection===n?' Es la que estás usando: la Raspberry se desconectará.':''))&&await post('api/wifi/forget',{name:n}))wfLoad()});
+  const nets=w.networks||[];
+  $('#wfList').innerHTML=nets.map((n,i)=>`<div class="row"><div class="ico ${n.active?'reg':'sys'}">${n.security?'🔒':'◌'}</div><div class="main"><b>${esc(n.ssid)}</b><div class="sub">${n.security?esc(n.security):'abierta'} · canal ${esc(n.chan)}${n.active?' · <span class="ok">conectada</span>':''}</div></div>${sigBars(n.signal)}<span class="hint mono" style="width:40px;text-align:right">${n.signal}%</span>${n.active?'':`<button class="btn" style="padding:5px 12px" data-join="${i}">Conectar</button>`}</div>`).join('')||'<div class="hint">No se ven redes. Pulsa «Buscar redes».</div>';
+  $$('[data-join]').forEach(b=>b.onclick=()=>wfJoin(nets[+b.dataset.join]))}
+function wfJoin(n){const saved=n&&(WF.saved||[]).some(c=>c.name===n.ssid);$('#wfJoin').hidden=false;
+  $('#wfJoinT').textContent=n?'Conectar a «'+n.ssid+'»':'Conectar a una red oculta';
+  $('#wfSsid').value=n?n.ssid:'';$('#wfSsid').disabled=!!n;$('#wfHidden').checked=!n;$('#wfPass').value='';
+  $('#wfPass').placeholder=n&&!n.security?'(red abierta, sin clave)':saved?'(guardada: déjalo vacío para usar la clave guardada)':'';
+  $('#wfPass').disabled=!!(n&&!n.security);(n?$('#wfPass'):$('#wfSsid')).focus()}
+$('#wfScan').onclick=()=>wfLoad(true);$('#wfOther').onclick=()=>wfJoin(null);$('#wfCancel').onclick=()=>$('#wfJoin').hidden=true;
+$('#wfGo').onclick=async()=>{const ssid=$('#wfSsid').value.trim();if(!ssid){toast('Pon el nombre de la red');return}
+  if(!confirmBox(`¿Conectar la Raspberry a «${ssid}»?`))return;
+  if(await post('api/wifi/connect',{ssid,password:$('#wfPass').value,hidden:$('#wfHidden').checked})){$('#wfJoin').hidden=true;setTimeout(()=>wfLoad(),8000);setTimeout(()=>wfLoad(),20000)}};
+$('#wfRadio').onclick=async()=>{if(await post('api/wifi/radio',{country:'ES'}))setTimeout(()=>wfLoad(true),3000)};
+
+
+/* ---------- copia de seguridad ---------- */
+const BK_PARTS=[['station','Estación','indicativo, nombre, ubicación',1],['network','Red y perfiles','servidores Brew, claves, MCC/MNC, TG',1],
+  ['rf','Radio','frecuencia, dúplex, PPM, ganancias. Desmárcalo si es otra Raspberry u otro SXceiver',1],['cell','Celda y temporizadores','',1],
+  ['nextion','Pantalla Nextion','',1],['extras','Otros ajustes','DMR ID, actualizaciones, Last Heard, avisos',1],['web','Contraseña del panel','',0],
+  ['wifi','Redes Wi-Fi guardadas','se añaden las que falten; no se borra ninguna',1],['f:users.csv','Usuarios (users.csv)','',1],['f:patterns.json','Patrones del log (patterns.json)','',1]];
+let BK=null;
+async function authFetch(url){if(!AUTH){$('#login').classList.add('on');return null}
+  const r=await fetch(url,{headers:{'Authorization':'Basic '+AUTH}});if(r.status===401){AUTH=null;$('#login').classList.add('on');return null}return r}
+$('#bkExp').onclick=async()=>{
+  let blob,name='eastation-copia.json';
+  if(DEMO){blob=new Blob([JSON.stringify({eastation_backup:1,version:'demo',created:new Date().toISOString(),hostname:'eastation',callsign:CFG.station.callsign,config:CFG,files:{}},null,2)],{type:'application/json'})}
+  else{const r=await authFetch('api/backup');if(!r)return;if(!r.ok){toast('Error al exportar');return}
+    blob=await r.blob();const m=/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition')||'');if(m)name=m[1]}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);toast('Copia descargada ✓')};
+$('#bkFile').onchange=async e=>{const f=e.target.files[0];$('#bkSum').hidden=true;BK=null;if(!f)return;
+  try{BK=JSON.parse(await f.text());if(BK.eastation_backup!==1||!BK.config)throw 0}catch(_){toast('Ese fichero no es una copia de EA Station');return}
+  const c=BK.config,rf=c.rf||{},pr=(c.profiles||[]).map(p=>p.name).join(', ')||'—',files=BK.files||{};
+  const nu=(files['users.csv']||'').split('\n').filter(l=>/^\d/.test(l.trim())).length;
+  $('#bkInfo').innerHTML=`<b>${esc(BK.callsign||'')}</b> · ${esc(BK.hostname||'')} · EA Station ${esc(BK.version||'')}<div class="hint">${esc(new Date(BK.created).toLocaleString('es-ES'))}</div>`+
+    `<div class="hint" style="margin-top:6px">DL ${rf.dl_freq_hz?(rf.dl_freq_hz/1e6).toFixed(4)+' MHz':'—'} · perfiles: ${esc(pr)} · ${nu} usuarios · ${(BK.wifi||[]).length} redes Wi-Fi</div>`;
+  $('#bkParts').innerHTML=BK_PARTS.filter(([k])=>k==='wifi'?(BK.wifi||[]).length:!k.startsWith('f:')||k.slice(2) in files).map(([k,t,h,on])=>`<label><input type="checkbox" data-bk="${k}" ${on?'checked':''}><span>${t}${h?`<small>${h}</small>`:''}</span></label>`).join('');
+  $('#bkSum').hidden=false};
+$('#bkImp').onclick=async()=>{if(!BK)return;const sel=$$('[data-bk]').filter(x=>x.checked).map(x=>x.dataset.bk);
+  const parts=sel.filter(k=>!k.startsWith('f:')),files=sel.filter(k=>k.startsWith('f:')).map(k=>k.slice(2));
+  if(!sel.length){toast('Marca algo para importar');return}
+  if(!confirmBox('¿Importar '+sel.length+' apartados? Se reiniciará la BTS.'))return;
+  if(await post('api/restore',{backup:BK,parts,files})){$('#bkFile').value='';$('#bkSum').hidden=true;BK=null;setTimeout(()=>location.reload(),4000)}};
+
+/* ---------- estadísticas ---------- */
+let STP='7d',STD=null;
+const fmtDur=x=>{x=Math.round(x||0);const h=Math.floor(x/3600),m=Math.floor(x%3600/60),s=x%60;return h?h+' h '+m+' min':m?m+' min '+s+' s':s+' s'};
+function vbars(svg,vals,labels,tips,every){
+  const W=600,H=170,pb=18,pt=18,n=vals.length,mx=Math.max(1,...vals),gap=2,bw=Math.max(1,(W-gap*(n-1))/n);
+  let o=`<line class="g" x1="0" x2="${W}" y1="${H-pb+.5}" y2="${H-pb+.5}"/>`;
+  vals.forEach((v,i)=>{const h=v?Math.max(3,(H-pb-pt)*v/mx):0,x=i*(bw+gap),y=H-pb-h,r=Math.min(4,bw/2,h);
+    o+=`<g><rect x="${x}" y="${pt}" width="${bw}" height="${H-pb-pt}" fill="transparent"><title>${tips[i]}</title></rect>`;
+    if(h)o+=`<path class="b" d="M${x},${H-pb} V${y+r} Q${x},${y} ${x+r},${y} H${x+bw-r} Q${x+bw},${y} ${x+bw},${y+r} V${H-pb} Z" pointer-events="none"/>`;
+    if(i%every===0)o+=`<text x="${x+bw/2}" y="${H-4}" text-anchor="middle">${labels[i]}</text>`;o+='</g>'});
+  const m=`<line class="g" x1="0" x2="${W}" y1="${pt+.5}" y2="${pt+.5}" stroke-dasharray="3 4"/><text x="0" y="11">máx ${mx}</text>`;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=o+m}
+function hbars(el,rows,label,val,txt){const mx=Math.max(1,...rows.map(val));
+  el.innerHTML=rows.map(r=>`<div class="hb" title="${esc(txt(r))}"><div class="who">${label(r)}</div><div class="tr"><i style="width:${(100*val(r)/mx).toFixed(1)}%"></i></div><div class="n">${esc(txt(r))}</div></div>`).join('')||'<div class="hint">Sin datos en este periodo</div>'}
+function stRender(d){STD=d;
+  $('#stN').textContent=d.passes.toLocaleString('es-ES');$('#stAvg').textContent=d.passes?'media '+d.avg+' s por pase':'sin pases';
+  $('#stT').textContent=fmtDur(d.seconds);$('#stT').style.fontSize=d.seconds>=3600?'22px':'';
+  $('#stLong').innerHTML=d.longest?'más largo: '+esc(d.longest.callsign)+' · '+fmtDur(d.longest.dur):'—';
+  $('#stU').textContent=d.users;$('#stC').textContent=d.countries_n+' '+(d.countries_n===1?'país':'países');
+  const pr=d.passes?Math.round(100*d.rf/d.passes):0;$('#stRf').textContent=d.passes?pr+'% / '+(100-pr)+'%':'—';
+  $('#stSplit').innerHTML=d.passes?`<i style="width:${pr}%;background:var(--ok)" title="RF ${d.rf}"></i><i style="flex:1;background:var(--acc2)" title="Red ${d.red}"></i>`:'';
+  $('#stRfS').textContent=d.passes?'RF '+d.rf+' · red '+d.red:'';
+  vbars($('#stHours'),d.hours,d.hours.map((_,h)=>String(h).padStart(2,'0')),d.hours.map((v,h)=>`${String(h).padStart(2,'0')}:00 · ${v} pases`),3);
+  const dl=d.days.map(x=>{const [y,m,dd]=x.day.split('-');return dd+'/'+m});
+  vbars($('#stDays'),d.days.map(x=>x.count),dl,d.days.map((x,i)=>`${dl[i]} · ${x.count} pases`),Math.max(1,Math.ceil(d.days.length/10)));
+  hbars($('#stTop'),d.top,r=>`${flag(r)}<b>${esc(r.callsign)}</b> <span class="hint">${esc(r.name||'')}</span>`,r=>r.count,r=>r.count+' · '+fmtDur(r.seconds));
+  hbars($('#stTg'),d.tgs,r=>`<b class="mono">TG ${esc(r.gssi)}</b> <span class="hint">${r.users} ind.</span>`,r=>r.count,r=>r.count+' · '+fmtDur(r.seconds));
+  hbars($('#stCountry'),d.countries,r=>`${flag(r)}${esc(r.country||'Desconocido')}`,r=>r.count,r=>r.count+' · '+r.users+' ind.');
+  $('#stInfo').textContent=d.passes?'':'Las estadísticas salen del Last Heard: se irán llenando con los próximos pases.'}
+async function stLoad(){
+  if(DEMO){const rows=ST.events.filter(e=>e.kind==='call_end');const by=(k)=>{const m={};rows.forEach(r=>{(m[r[k]]=m[r[k]]||[]).push(r)});return m};
+    const H=Array(24).fill(0);rows.forEach(r=>H[new Date(r.t*1000).getHours()]++);
+    const U=by('issi'),T=by('gssi'),C=by('cc'),sec=rows.reduce((a,r)=>a+(r.dur||0),0),rf=rows.filter(r=>r.source!=='red').length;
+    stRender({passes:rows.length,seconds:sec,users:Object.keys(U).length,countries_n:Object.keys(C).length,rf,red:rows.length-rf,avg:rows.length?+(sec/rows.length).toFixed(1):0,
+      longest:rows.length?rows.reduce((a,b)=>b.dur>a.dur?b:a):null,
+      top:Object.values(U).map(a=>({...a[0],count:a.length,seconds:a.reduce((x,r)=>x+r.dur,0)})).sort((a,b)=>b.count-a.count),
+      tgs:Object.entries(T).map(([g,a])=>({gssi:g,count:a.length,seconds:a.reduce((x,r)=>x+r.dur,0),users:new Set(a.map(r=>r.issi)).size})).sort((a,b)=>b.count-a.count),
+      countries:Object.values(C).map(a=>({cc:a[0].cc,country:a[0].country,count:a.length,users:new Set(a.map(r=>r.issi)).size})).sort((a,b)=>b.count-a.count),
+      hours:H,days:[{day:new Date().toISOString().slice(0,10),count:rows.length}]});return}
+  try{stRender(await(await fetch('api/stats?period='+STP)).json())}catch(e){}}
+$$('#stPer button').forEach(b=>b.onclick=()=>{STP=b.dataset.p;$$('#stPer button').forEach(x=>x.classList.toggle('on',x===b));stLoad()});
+
+setInterval(()=>{if($('#v-st').classList.contains('on'))stLoad()},60000);
+
+/* ---------- actualizar ---------- */
+let UP=null;
+function upRender(u){UP=u;if(!u)return;
+  $('#upLocal').textContent=u.version;$('#upLsha').textContent=u.local_sha?'commit '+u.local_sha:'';
+  $('#upRemote').textContent=u.remote_version||'—';$('#upRemote').classList.toggle('new',!!u.available);
+  $('#upRsha').textContent=u.remote_sha?'commit '+u.remote_sha:'';
+  $('#upSt').textContent=u.checked?'comprobado '+new Date(u.checked*1000).toLocaleString('es-ES'):'';
+  $('#upMsg').textContent=u.busy?'Instalando…':u.available?'Hay una versión nueva disponible.':u.remote_version?'Tienes la última versión.':(u.status||'');
+  if(/error/.test(u.status||''))$('#upMsg').textContent=u.status;
+  $('#upInstall').disabled=!u.available||u.busy;$('#upBack').hidden=!u.can_rollback;
+  $('#upLog').innerHTML=(u.commits||[]).map(c=>`<div class="row"><div class="main"><b>${esc(c.msg)}</b><div class="sub mono">${esc(c.sha)} · ${esc(new Date(c.date).toLocaleString('es-ES'))}</div></div></div>`).join('')||'<div class="hint">Pulsa «Buscar actualización»</div>';
+  if(!upRender._f){upRender._f=1;$('#upRepo').value=u.repo||'';$('#upBranch').value=u.branch||'';$('#upAuto').checked=!!u.auto_check}}
+async function upLoad(){if(DEMO){upRender({version:'0.11.0',local_sha:'',remote_version:'0.11.0',remote_sha:'abc1234',available:false,checked:Date.now()/1000,commits:[{sha:'abc1234',msg:'Demo: pestaña Actualizar',date:new Date().toISOString()}],repo:'ea7bw1809/eastation-multi',branch:'main',auto_check:true,can_rollback:false,status:'comprobado'});return}
+  try{upRender(await(await fetch('api/update')).json())}catch(e){}}
+async function upPost(act,body){
+  if(DEMO){toast('Demo: no se instala nada');return null}
+  if(!AUTH){pending=['api/update/'+act,body||{}];$('#login').classList.add('on');return null}
+  const r=await fetch('api/update/'+act,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Basic '+AUTH},body:JSON.stringify(body||{})});
+  if(r.status===401){AUTH=null;$('#login').classList.add('on');return null}
+  return r.json().catch(()=>({}))}
+$('#upCheck').onclick=async()=>{$('#upMsg').textContent='Comprobando…';const j=await upPost('check');if(j){if(j.version)upRender(j);toast(j.ok?'Comprobado ✓':'Error: '+(j.msg||''))}};
+function upWait(old){$('#upMsg').textContent='Reiniciando el panel…';let n=0;
+  const t=setInterval(async()=>{n++;try{const u=await(await fetch('api/update',{cache:'no-store'})).json();
+    if(u.version!==old||n>20){clearInterval(t);toast('Panel actualizado a '+u.version);setTimeout(()=>location.reload(),800)}}catch(e){}if(n>40)clearInterval(t)},2000)}
+$('#upInstall').onclick=async()=>{if(!confirmBox('¿Instalar la versión '+(UP&&UP.remote_version||'')+'?'))return;
+  $('#upMsg').textContent='Descargando e instalando…';const old=UP&&UP.version;const j=await upPost('install');
+  if(j){toast(j.ok?j.msg:'Error: '+(j.msg||j.error));if(j.ok)upWait(old);else upLoad()}};
+$('#upBack').onclick=async()=>{if(!confirmBox('¿Volver a la versión anterior?'))return;const old=UP&&UP.version;const j=await upPost('rollback');
+  if(j){toast(j.ok?j.msg:'Error: '+(j.msg||j.error));if(j.ok)upWait(old)}};
+$('#upSave').onclick=async()=>{const j=await upPost('settings',{repo:$('#upRepo').value.trim(),branch:$('#upBranch').value.trim()||'main',auto_check:$('#upAuto').checked});
+  if(j){toast(j.ok?'Guardado ✓':'Error: '+(j.error||''));upLoad()}};
+
+const ridBody=()=>({enabled:$('#ridEn').checked,url:$('#ridUrl').value.trim(),refresh_hours:+$('#ridH').value||24});
+$('#ridSave').onclick=()=>post('api/radioid',ridBody());
+$('#ridUpd').onclick=async()=>{if(await post('api/radioid',{...ridBody(),update:true}))setTimeout(fetchState,1500)};
+$('#setPass').onclick=()=>post('api/password',{new:$('#newPass').value});
+function confirmBox(m){if(DEMO)return true;try{return window.confirm(m)}catch(e){return true}}
+$('#lOk').onclick=async()=>{AUTH=btoa($('#lUser').value+':'+$('#lPass').value);
+  const r=await fetch('api/login',{method:'POST',headers:{'Authorization':'Basic '+AUTH}});
+  if(r.ok){sessionStorageSet('ea_auth',AUTH);$('#login').classList.remove('on');if(pending){const p=pending;pending=null;post(...p)}}else{AUTH=null;toast('Credenciales incorrectas')}};
+$('#lCancel').onclick=()=>{pending=null;$('#login').classList.remove('on')};
+async function loadLog(){if(DEMO){$('#rawlog').textContent=demoLog.join('\n');return}
+  try{const j=await(await fetch('api/log?n=300')).json();$('#rawlog').textContent=j.lines.join('\n')||'(vacío)';$('#rawlog').scrollTop=1e9}catch(e){}}
+$('#logRefresh').onclick=loadLog;
+
+/* ---------- demo en el navegador (sin daemon) ---------- */
+const demoLog=[];
+function startDemo(){if(DEMO)return;DEMO=true;
+  const now=()=>Date.now()/1000;
+  const U=[['2140001','EA0DM1','Operador 1','Córdoba','Andalucía','España','es'],['2140002','EA0DM2','Operador 2','Madrid','','España','es'],['2140003','EA0DM3','Operador 3','Valencia','','España','es'],
+    ['2680001','CT0DM1','Operador 4','Lisboa','','Portugal','pt'],['2220001','IZ0DM1','Operador 5','Roma','Lazio','Italia','it'],['2080001','F0DM1','Operador 6','Lyon','','Francia','fr']];
+  const I=u=>({issi:u[0],callsign:u[1],name:u[2],city:u[3],region:u[4],country:u[5],cc:u[6],dmr:true});
+  CFG={station:{name:'EA Station',callsign:'EA0DM1',location:'Demo'},network:{mcc:901,mnc:1,core_host:'core.ejemplo.net',core_port:443,core_tls:true,core_user:'1000001',core_pass:''},
+    rf:{enabled:true,device:'driver=sx',dl_freq_hz:438000000,duplex_hz:-10000000,ppm_err:0,sample_rate:0,rx_antenna:'',tx_antenna:'',gains:{rx_gain_lna:30}},
+    cell:{freq_band:4,duplex_spacing:7,freq_offset:0,location_area:2,colour_code:1,timezone:'Europe/Madrid',local_ssi_ranges:[[0,90]],system_wide_services:true,voice_service:true,
+      flags:{registration:true,deregistration:true,priority_cell:false,no_minimum_mode:false,migration:false,circuit_mode_data_service:false,aie_service:false,sndcp_service:false,advanced_link:false},
+      reselect:{enabled:false,slow_threshold_db:20,fast_threshold_db:10,slow_hysteresis_db:10,fast_hysteresis_db:6},home_text:'EA Station',home_interval:96,issi_whitelist:[]},
+    timers:{...TM_DEF},advanced:{extra_toml:''},
+    nextion:{enabled:true,port:'/dev/serial0',baud:9600,refresh_secs:5,encoding:'latin-1',post_call_secs:20,sds_secs:15,emergency_secs:25,sds_line_chars:30,...NX_TPL},
+    talkgroups:[9,214,91],active_profile:'mi-core',
+    profiles:[{id:'mi-core',name:'Mi core',core_host:'core.ejemplo.net',core_port:443,core_tls:true,mcc:901,mnc:1,core_user:'1000001',core_pass:'••••',talkgroups:[9,214,91]},
+      {id:'core-lan',name:'Core en casa (LAN)',core_host:'10.0.0.50',core_port:9000,core_tls:false,mcc:901,mnc:1,core_user:'1000001',core_pass:'••••',talkgroups:[214,91],timers:{reconnect_delay_secs:5,backhaul_hysteresis_secs:0}},
+      {id:'pruebas',name:'Servidor de pruebas',core_host:'tetra.ejemplo.net',core_port:9000,core_tls:true,mcc:901,mnc:2,core_user:'1000001',core_pass:'',talkgroups:[91,214]}]};
+  CFG.radio=CFG.radio||{mode:/both/.test(location.search)?'both':'tetra'};CFG.dmr=CFG.dmr||{dmr_id:'2140001',suffix:'',callsign:'',tx_freq_hz:CFG.rf.dl_freq_hz+150000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+150000,duplex:true,colour_code:1,slot1:true,slot2:true,
+    network:{name:'BrandMeister',host:'master.ejemplo.net',port:62031,password:''},rx_gain:50,tx_gain:30,rx_level:50,tx_level:50,level:0.3,tetra_level:0.8,control_delay:-1,hub_lead_blocks:4,tx_invert:true,rx_invert:false,cw_id:false};
+  ST={engine:'demo',demo:true,nextion:'conectada en /dev/serial0',terminals:[],timeslots:{1:{use:'MCCH'},2:null,3:null,4:null},dmr:{1:null,2:null},events:[],activity:Array.from({length:60},()=>Math.random()<.4?Math.floor(Math.random()*4):0),
+    care:{log2ram_installed:true,log2ram_active:true,journald_limits:true,journal_bytes:31e6,varlog_bytes:36e6,dev:'mmcblk0',written_mb:84.2,written_mb_day:96.3,uptime_h:21,watchdog_dev:true,watchdog_conf:true,watchdog_runtime:'15s',watchdog_active:true,busy:'',msg:''},health:{supported:true,level:'ok',uv_now:false,uv_boot:true,thr_now:[],thr_boot:['tensión baja'],uv_count:1,uv_last:now()-5400,temp:52.4,temp_max:58.1,volt:1.2875,temp_level:'ok',raw:'0x50000',temp_warn:70,temp_crit:80,temps:Array.from({length:120},(_,i)=>+(50+6*Math.sin(i/15)+Math.random()).toFixed(1))},radioid:{enabled:true,url:'https://radioid.net/static/user.csv',refresh_hours:24,count:287412,updated:now()-7200,status:'lista'},uptime:now()-3600*5.3,emergencies:/emerg/.test(location.search)?[{issi:'2140001',kind:'estado',dst:'214',since:now()-42,callsign:'EA0DM1',name:'Operador 1',city:'Córdoba',region:'Andalucía',country:'España',cc:'es',lat:37.8882,lon:-4.7794,pos_t:now()-20}]:[],calls_today:37,sds_today:6,config:CFG,system:{model:'Raspberry Pi 3 Model B Plus Rev 1.3',hostname:'eastation',ip:['10.0.0.20','10.0.0.21'],version:'0.3.0',cpu_pct:23,mem_pct:41,disk_pct:18,temp_c:52.4}};
+  const ev=(k,o)=>{const e={t:now(),kind:k,...o};ST.events.unshift(e);ST.events.length=Math.min(ST.events.length,300);
+    demoLog.push(new Date().toISOString()+' INFO tetra_entities '+k+' '+JSON.stringify(o));if(demoLog.length>300)demoLog.shift()};
+  const reg=u=>{let t=ST.terminals.find(x=>x.issi===u[0]);if(!t){t=I(u);ST.terminals.push(t)}
+    Object.assign(t,{online:true,last:now(),first:t.first||now()-86400*Math.random()*20,regs:(t.regs||0)+1,rssi:-55-Math.floor(Math.random()*45)});ST.terminals.sort((a,b)=>b.last-a.last);ev('register',I(u))};
+  U.slice(0,4).forEach(reg);ev('engine',{state:'up',text:'BTS en servicio · MCC 901 MNC 1'});
+  fillForms();render();
+  (function loop(){setTimeout(()=>{const r=Math.random();
+    if(r<.55){const u=U[Math.floor(Math.random()*U.length)],tg=CFG.talkgroups[Math.floor(Math.random()*CFG.talkgroups.length)],src=Math.random()<.35?'red':'rf';
+      const ts=[2,3,4].find(n=>!ST.timeslots[n])||2;ST.timeslots[ts]={use:'voz',...I(u),gssi:String(tg),since:now(),source:src};
+      ST.calls_today++;ST.activity[59]++;ev('call_start',{...I(u),gssi:String(tg),ts,source:src});render();
+      setTimeout(()=>{const s=ST.timeslots[ts];ST.timeslots[ts]=null;ev('call_end',{...I(u),ts,gssi:String(tg),dur:+(now()-s.since).toFixed(1)});render();loop()},2000+Math.random()*7000);return}
+    if(r<.75)reg(U[Math.floor(Math.random()*U.length)]);
+    else if(r<.85){const u=U[Math.floor(Math.random()*U.length)];ST.sds_today++;ev('sds',{...I(u),dst:'214',text:['Buenas tardes','Probando EA Station','73!','¿Me copias?'][Math.floor(Math.random()*4)]})}
+    else{const t=ST.terminals.find(x=>x.online);if(t){t.online=false;ev('deregister',{...t})}}
+    ST.system.cpu_pct=Math.round(15+Math.random()*25);ST.system.temp_c=50+Math.random()*6;render();loop()},2500+Math.random()*4000)})();
+  // DMR de demostración (modos dmr y both)
+  (function dloop(){setTimeout(()=>{if(MODE()!=='tetra'){const sl=Math.random()<.5?1:2;if(!ST.dmr[sl]){const u=U[Math.floor(Math.random()*U.length)],src=Math.random()<.6?'red':'rf',tg=['214','2141','91'][Math.floor(Math.random()*3)];
+      ST.dmr[sl]={use:'voz',mode:'dmr',...I(u),gssi:tg,since:now(),source:src,ts:sl};ST.calls_today++;render();
+      setTimeout(()=>{const x=ST.dmr[sl];ST.dmr[sl]=null;ev('call_end',{...I(u),ts:sl,gssi:tg,dur:+(now()-x.since).toFixed(1),mode:'dmr',source:src});render()},2500+Math.random()*6000)}}dloop()},3000+Math.random()*5000)})();
+  setInterval(()=>{ST.activity.push(0);ST.activity.shift()},60000);
+  ST.link='demo';ST.brew=true;let tq=0;
+  setInterval(()=>{const n=512,sr=6e5,sp=[],iq=[];for(let k=0;k<n;k++){const f=(k-n/2)*sr/n;sp.push(Math.round((-95+(Math.random()*8-4)+75*Math.exp(-((f/9000)**2)))*10))}
+    for(let i=0;i<160;i++){const a=Math.floor(Math.random()*8)*Math.PI/4+(Math.random()-.5)*.18,r=1+(Math.random()-.5)*.12;iq.push(Math.round(12000*r*Math.cos(a)),Math.round(12000*r*Math.sin(a)))}
+    rfIn({type:'tx_visual',sample_rate:sr,center_freq_hz:CFG.rf.dl_freq_hz,rms_dbfs:-12+Math.random()*.6-.3,peak_dbfs:-9.3+Math.random()*.6-.3,spectrum_db_tenths:sp,constellation_iq:iq});
+    if(++tq%4===0){rfIn({type:'tx_quality',papr_db:2.8+Math.random()*.4-.2,evm_pct:10.7+Math.random()*2.5-1,evm_carrier:[1520,0],dc_offset_i:.012,dc_offset_q:-.008,iq_amplitude_imbalance_db:.15,iq_phase_imbalance_deg:.8,carrier_leakage_db:-21+Math.random()*3-1.5,occupied_bandwidth_hz:23400+Math.random()*1000-500});
+      rfIn({type:'sdr_health',temperature_c:null,tx_gains:[['dac',9],['mixer',30]],rx_gains:[['lna',42],['pga',16]]})}},250);
+}
+{const I=window.EA_I18N||{langs:{es:'Español'}},sel=$('#langSel');
+  sel.innerHTML=Object.entries(I.langs).map(([c,n])=>`<option value="${c}" ${c===window.EA_LANG?'selected':''}>${c.toUpperCase()} · ${n}</option>`).join('');
+  sel.onchange=()=>{try{localStorage.setItem('ea_lang',sel.value)}catch(e){}location.reload()}}
+fetchState().then(connectSSE);
+setInterval(()=>{if(!DEMO)fetchState()},5000);
+})();
+</script>
+</body>
+</html>

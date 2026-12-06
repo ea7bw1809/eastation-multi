@@ -1,0 +1,17 @@
+[Unit]
+Description=EA Station Multi - reparte el SXceiver entre TETRA y DMR (ea-sdrhub)
+After=network-online.target
+Before=eastation-bs.service eastation-mmdvmiq.service
+
+[Service]
+RuntimeDirectory=eastation
+RuntimeDirectoryPreserve=yes
+ExecStart=/opt/eastation/dmr/bin/ea-sdrhub /etc/eastation/dmr/sdrhub.ini
+Restart=on-failure
+RestartSec=3
+Nice=-15
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=60
+
+[Install]
+WantedBy=multi-user.target

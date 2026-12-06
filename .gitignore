@@ -1,0 +1,8 @@
+*.img
+*.img.xz
+*.pyc
+__pycache__/
+build/
+files/bluestation-bs
+files/soapy/
+hub/build/

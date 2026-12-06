@@ -1,0 +1,14 @@
+[Unit]
+Description=EA Station Multi - módem DMR por software (MMDVM-IQ)
+After=network-online.target mosquitto.service eastation-sdrhub.service
+Wants=mosquitto.service
+
+[Service]
+WorkingDirectory=/opt/eastation/dmr
+ExecStart=/opt/eastation/dmr/bin/MMDVM-IQ /etc/eastation/dmr/mmdvm-iq.ini
+Restart=on-failure
+RestartSec=5
+Nice=-10
+
+[Install]
+WantedBy=multi-user.target

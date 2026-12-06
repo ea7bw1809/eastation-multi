@@ -1,0 +1,13 @@
+[Unit]
+Description=EA Station Multi - DMR (MMDVM-Host)
+After=network-online.target mosquitto.service eastation-mmdvmiq.service
+Wants=mosquitto.service
+
+[Service]
+WorkingDirectory=/opt/eastation/dmr
+ExecStart=/opt/eastation/dmr/bin/MMDVM-Host /etc/eastation/dmr/mmdvm-host.ini
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
