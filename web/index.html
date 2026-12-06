@@ -304,7 +304,8 @@ header.top{border-bottom-color:var(--edge)}
 #tmH button{background:none;border:0;color:var(--mut);padding:4px 10px;cursor:pointer;font-weight:600;font-size:12px}#tmH button.on{background:var(--acc);color:#031026}#lhTable td.wrap{white-space:normal;min-width:140px}
 #lhTable tr.live td{background:rgba(255,92,122,.08)}
 .tagx{font-size:10.5px;font-weight:700;letter-spacing:.8px;padding:2px 7px;border-radius:5px;background:rgba(59,139,255,.18);color:var(--acc2)}
-.tagx.rf{background:rgba(54,224,124,.16);color:var(--ok)}.tagx.dmr{background:rgba(180,110,255,.2);color:#c79bff}.tagx.tet{background:rgba(60,200,255,.16);color:var(--acc)}
+.tagx.rf{background:rgba(54,224,124,.16);color:var(--ok)}.tagx.dmr{background:rgba(180,110,255,.2);color:#c79bff}.tagx.ysf{background:rgba(255,170,60,.18);color:#ffb85e}.tagx.nxdn{background:rgba(60,220,170,.16);color:#4fe0b8}
+.mmsw{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0 6px}.mmsec{border-top:1px solid var(--edge2);margin-top:14px;padding-top:10px}.mmsec[hidden]{display:none}.tagx.tet{background:rgba(60,200,255,.16);color:var(--acc)}
 .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}@media(max-width:700px){.modes{grid-template-columns:1fr}}
 .mode{border:1px solid var(--edge2);border-radius:10px;padding:12px 14px;cursor:pointer;background:var(--card);position:relative}
 .mode b{display:block;font-size:15px;color:#fff;margin-bottom:4px}.mode span{font-size:12.5px;color:var(--mut)}
@@ -543,16 +544,18 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
   <div class="card"><h3>Modo de radio <span class="r hint" id="mdModel"></span></h3>
     <div class="modes" id="mdModes">
       <div class="mode" data-mode="tetra"><b>TETRA</b><span>El SXceiver trabaja solo como BTS TETRA (lo de siempre).</span></div>
-      <div class="mode" data-mode="dmr"><b>DMR</b><span>El SXceiver hace de hotspot o repetidor DMR (MMDVM). La BTS TETRA se para.</span></div>
-      <div class="mode" data-mode="both"><b>TETRA + DMR</b><span>Los dos a la vez con el mismo SXceiver. Solo Raspberry Pi 4 o 5.</span></div>
+      <div class="mode" data-mode="dmr"><b>DMR · YSF · NXDN</b><span>El SXceiver hace de hotspot o repetidor MMDVM, como Pi-Star: cambia solo al modo de quien habla. La BTS TETRA se para.</span></div>
+      <div class="mode" data-mode="both"><b>TETRA + DMR · YSF · NXDN</b><span>TETRA y los modos MMDVM a la vez con el mismo SXceiver. Solo Raspberry Pi 4 o 5.</span></div>
     </div>
     <div class="hint" id="mdWhy" style="margin-top:10px"></div>
     <div class="svcs" id="mdSvcs"></div>
     <div class="btns"><button class="btn p" id="mdApply">Aplicar modo</button></div>
   </div>
   <div class="grid g2" style="margin-top:14px">
-    <div class="card"><h3>Ajustes DMR</h3>
-      <div class="form">
+    <div class="card"><h3>Modos digitales (MMDVM)</h3>
+      <div class="mmsw"><label class="sw"><input type="checkbox" id="mDmr"><span>DMR</span></label><label class="sw"><input type="checkbox" id="mYsf"><span>YSF / C4FM</span></label><label class="sw"><input type="checkbox" id="mNxdn"><span>NXDN</span></label></div>
+      <div class="hint">Los modos activos comparten la misma frecuencia: la estación cambia sola al modo de quien habla, uno cada vez.</div>
+      <div class="form" style="margin-top:12px">
         <label>Indicativo<input id="dCs" style="text-transform:uppercase" placeholder="el de la estación"></label>
         <label>DMR ID<input id="dId" inputmode="numeric" placeholder="7 cifras"></label>
         <label>Sufijo (opcional)<input id="dSuf" inputmode="numeric" placeholder="01-99"><span class="hint">Para tener varios hotspots con el mismo DMR ID</span></label>
@@ -564,12 +567,27 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <label class="sw"><input type="checkbox" id="dS1"><span>Slot 1 hacia la red</span></label>
       <label class="sw"><input type="checkbox" id="dS2"><span>Slot 2 hacia la red</span></label>
       <div class="hint" id="dBand" style="margin-top:8px"></div>
-      <h3 style="margin-top:16px">Red DMR</h3>
+      <div class="mmsec" id="secDmr"><h3>Red DMR</h3>
       <div class="form">
         <label>Nombre<input id="dNn" placeholder="BrandMeister"></label>
         <label>Servidor (máster)<input id="dNh" placeholder="dirección del máster"><span class="hint">En BrandMeister: el máster de tu país (mira brandmeister.network)</span></label>
         <label>Puerto<input id="dNp" type="number" placeholder="62031"></label>
         <label>Contraseña<input id="dNw" type="password" autocomplete="new-password"><span class="hint">La de hotspot de tu cuenta (en BrandMeister: SelfCare → Hotspot Security)</span></label>
+      </div></div>
+      <div class="mmsec" id="secYsf"><h3>YSF / C4FM</h3>
+        <div class="form">
+          <label>Reflector al arrancar<input id="yStart" placeholder="p. ej. ES ADER o FCS00120"><span class="hint">Nombre o número del reflector YSF, o sala FCS. Vacío = ninguno</span></label>
+          <label>Desconectar tras (min)<input id="yInact" type="number" min="0" max="600"><span class="hint">Sin actividad en RF. 0 = nunca</span></label>
+        </div>
+        <label class="sw" style="margin-top:8px"><input type="checkbox" id="yRev"><span>Volver al reflector de arranque tras ese tiempo</span></label>
+        <label class="sw"><input type="checkbox" id="yWx"><span>Pasar los comandos Wires-X al reflector</span></label>
+      </div>
+      <div class="mmsec" id="secNxdn"><h3>NXDN</h3>
+        <div class="form">
+          <label>NXDN ID<input id="nId" inputmode="numeric" placeholder="1-65519"><span class="hint">Tu ID de NXDN (en radioid.net), no es el de DMR</span></label>
+          <label>RAN<input id="nRan" type="number" min="0" max="63"></label>
+          <label>TG fijos<input id="nStatic" placeholder="p. ej. 65000, 31010"><span class="hint">Grupos a los que queda unida la estación siempre</span></label>
+        </div>
       </div>
       <details style="margin-top:12px"><summary class="hint">Avanzado</summary>
         <div class="form" style="margin-top:10px">
@@ -589,16 +607,16 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <div class="btns"><button class="btn p" id="dSave">Guardar y aplicar</button></div>
     </div>
     <div>
-      <div class="card"><h3>Instalación DMR <span class="r" id="mdInst"></span></h3>
-        <div class="hint">Compila en la Raspberry MMDVM-IQ, MMDVM-Host y DMRGateway (de G4KLX) y el repartidor del SXceiver (ea-sdrhub). Tarda entre 5 y 20 minutos y hace falta internet. Solo hay que hacerlo una vez.</div>
+      <div class="card"><h3>Instalación MMDVM <span class="r" id="mdInst"></span></h3>
+        <div class="hint">Compila en la Raspberry MMDVM-IQ, MMDVM-Host, DMRGateway, YSFGateway y NXDNGateway (de G4KLX) y el repartidor del SXceiver (ea-sdrhub). Tarda entre 5 y 25 minutos y hace falta internet. Solo hay que hacerlo una vez.</div>
         <div class="svcs" id="mdHave"></div>
-        <div class="btns"><button class="btn" id="mdInstall">Instalar DMR</button></div>
+        <div class="btns"><button class="btn" id="mdInstall">Instalar MMDVM</button></div>
         <pre class="log" id="mdLog" hidden></pre>
       </div>
       <div class="card" style="margin-top:14px"><h3>Estado</h3>
         <div id="mdHub" class="hint">—</div>
         <div class="dmrts" id="mdSlots"></div>
-        <div class="btns"><select id="mdLogUnit"><option value="host">MMDVM-Host</option><option value="iq">MMDVM-IQ</option><option value="gw">DMRGateway</option><option value="hub">ea-sdrhub</option><option value="mqtt">mosquitto</option></select><button class="btn" id="mdLogBtn">Ver log</button></div>
+        <div class="btns"><select id="mdLogUnit"><option value="host">MMDVM-Host</option><option value="iq">MMDVM-IQ</option><option value="gw">DMRGateway</option><option value="ysf">YSFGateway</option><option value="nxdn">NXDNGateway</option><option value="hub">ea-sdrhub</option><option value="mqtt">mosquitto</option></select><button class="btn" id="mdLogBtn">Ver log</button></div>
         <pre class="log" id="mdUnitLog" hidden></pre>
       </div>
     </div>
@@ -733,7 +751,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <span class="seg"><button data-lhm="0" class="on">Todas</button><button data-lhm="1">Una por indicativo</button></span>
       <select id="lhTg"><option value="">Todos los TG</option></select>
       <select id="lhSrc"><option value="">RF y red</option><option value="rf">Solo RF</option><option value="red">Solo red</option></select>
-      <select id="lhMode"><option value="">TETRA y DMR</option><option value="tetra">Solo TETRA</option><option value="dmr">Solo DMR</option></select>
+      <select id="lhMode"><option value="">Todos los modos</option><option value="tetra">Solo TETRA</option><option value="mmdvm">DMR, YSF y NXDN</option><option value="dmr">Solo DMR</option><option value="ysf">Solo YSF</option><option value="nxdn">Solo NXDN</option></select>
       <input id="lhQ" placeholder="Buscar indicativo, nombre, ciudad…" spellcheck="false" style="flex:1;min-width:180px">
     </div>
     <div style="overflow-x:auto"><table><thead><tr><th>Hora</th><th>Indicativo</th><th>Nombre</th><th>Ubicación</th><th>TG</th><th>Duración</th><th>Origen</th><th id="lhCntH" hidden>Pases</th></tr></thead><tbody id="lhTable"></tbody></table></div>
@@ -999,11 +1017,18 @@ window.addEventListener('hashchange',()=>go(location.hash.slice(1),false));
 if(location.hash.length>1)go(location.hash.slice(1),false);
 setInterval(()=>$('#clock').textContent=new Date().toLocaleTimeString('es-ES'),1000);
 /* ---- modo de radio y DMR ---- */
-const dmrLive=()=>Object.entries((ST&&ST.dmr)||{}).filter(([n,s])=>s).map(([n,s])=>({...s,ts:n,mode:'dmr'}));
+const dmrLive=()=>Object.entries((ST&&ST.dmr)||{}).filter(([n,s])=>s).map(([n,s])=>({...s,mode:s.mode||'dmr'}));
+const MMODES=()=>(((CFG||ST&&ST.config||{}).dmr||{}).modes)||{dmr:true};
+function mmCards(){const m=MMODES(),D=(ST&&ST.dmr)||{},L=[];
+  if(m.dmr)L.push(['1','DMR TS1'],['2','DMR TS2']);if(m.ysf)L.push(['ysf','YSF']);if(m.nxdn)L.push(['nxdn','NXDN']);
+  return L.map(([k,lbl])=>{const s=D[k];return s?`<div class="slot dmr busy"><div class="n">${lbl} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${flag(s)}${esc(s.callsign)}</div><div class="x">${esc(tgTxt(s.gssi))}</div></div>`
+    :`<div class="slot dmr"><div class="n">${lbl}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('')}
+function mmSecs(){$('#secDmr').hidden=!$('#mDmr').checked;$('#secYsf').hidden=!$('#mYsf').checked;$('#secNxdn').hidden=!$('#mNxdn').checked}
+['#mDmr','#mYsf','#mNxdn'].forEach(id=>$(id).addEventListener('change',mmSecs));
 let MD=null,MDsel=null,MDt=null;
 async function mdLoad(){
-  if(DEMO){MD={mode:MODE(),installed:{'MMDVM-IQ':true,'MMDVM-Host':true,DMRGateway:true,'ea-sdrhub':true,eahub_module:true,mosquitto:true},
-    units:MODE()==='tetra'?{engine:'active',hub:'inactive',iq:'inactive',host:'inactive',gw:'inactive',mqtt:'active'}:{engine:MODE()==='dmr'?'inactive':'active',hub:MODE()==='both'?'active':'inactive',iq:'active',host:'active',gw:'active',mqtt:'active'},hub:MODE()==='both'?{fs:600000,engine_connected:true,tx_late:0,dev_rx_errors:0,dev_tx_errors:0,dmr:{modem:true,tx:false}}:null,simultaneous:{ok:true,model:'Raspberry Pi 4 Model B (demo)'},install:null,slots:{},errors:[]}}
+  if(DEMO){MD={mode:MODE(),installed:{'MMDVM-IQ':true,'MMDVM-Host':true,DMRGateway:true,YSFGateway:true,NXDNGateway:true,'ea-sdrhub':true,eahub_module:true,mosquitto:true},
+    units:MODE()==='tetra'?{engine:'active',hub:'inactive',iq:'inactive',host:'inactive',gw:'inactive',ysf:'inactive',nxdn:'inactive',mqtt:'active'}:{engine:MODE()==='dmr'?'inactive':'active',hub:MODE()==='both'?'active':'inactive',iq:'active',host:'active',gw:'active',ysf:'active',nxdn:'active',mqtt:'active'},hub:MODE()==='both'?{fs:600000,engine_connected:true,tx_late:0,dev_rx_errors:0,dev_tx_errors:0,dmr:{modem:true,tx:false}}:null,simultaneous:{ok:true,model:'Raspberry Pi 4 Model B (demo)'},install:null,slots:{},errors:[]}}
   else{try{MD=await(await fetch('api/dmr')).json()}catch(e){return}}
   if(MDsel===null)MDsel=MD.mode;mdRender();mdFill();
   clearTimeout(MDt);if($('#v-modo').classList.contains('on'))MDt=setTimeout(mdLoad,(MD.install&&MD.install.busy)?2000:5000)}
@@ -1015,37 +1040,40 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
     if(k===MD.mode)m.insertAdjacentHTML('beforeend','<span class="tagx rf now">ACTIVO</span>')});
   const why=[];if(!sim.ok)why.push('TETRA + DMR a la vez necesita una Raspberry Pi 4 o 5; esta es: '+(sim.model||'desconocida')+'.');
   if(MDsel!=='tetra'&&MD.errors&&MD.errors.length&&MDsel===MD.mode)why.push('Falta: '+MD.errors.join('; '));
-  if(MDsel==='both')why.push('Con TETRA + DMR el SXceiver reparte su banda de 600 kHz: DMR tiene que ir a menos de 250 kHz de las frecuencias TETRA, y la potencia de TX se comparte entre las dos señales.');
+  if(MDsel==='both')why.push('Con TETRA + MMDVM el SXceiver reparte su banda de 600 kHz: DMR, YSF y NXDN van en un canal a menos de 250 kHz de las frecuencias TETRA, y la potencia de TX se comparte entre las dos señales.');
   $('#mdWhy').textContent=why.join(' ');
-  const U=MD.units||{},nm={engine:'BTS TETRA',hub:'ea-sdrhub',iq:'MMDVM-IQ',host:'MMDVM-Host',gw:'DMRGateway',mqtt:'mosquitto'};
+  const MM=MD.modes||MMODES(),U=MD.units||{},nm={engine:'BTS TETRA',hub:'ea-sdrhub',iq:'MMDVM-IQ',host:'MMDVM-Host',...(MM.dmr?{gw:'DMRGateway'}:{}),...(MM.ysf?{ysf:'YSFGateway'}:{}),...(MM.nxdn?{nxdn:'NXDNGateway'}:{}),mqtt:'mosquitto'};
   $('#mdSvcs').innerHTML=Object.entries(nm).map(([k,n])=>`<span class="chip ${U[k]==='active'?'ok':(U[k]==='failed'?'bad':'')}">${U[k]==='active'?'●':'○'} ${n}</span>`).join('');
-  const H=MD.installed||{},hv={'MMDVM-IQ':'MMDVM-IQ','MMDVM-Host':'MMDVM-Host',DMRGateway:'DMRGateway','ea-sdrhub':'ea-sdrhub',eahub_module:'módulo eahub',mosquitto:'mosquitto'};
+  const H=MD.installed||{},hv={'MMDVM-IQ':'MMDVM-IQ','MMDVM-Host':'MMDVM-Host',DMRGateway:'DMRGateway',YSFGateway:'YSFGateway',NXDNGateway:'NXDNGateway','ea-sdrhub':'ea-sdrhub',eahub_module:'módulo eahub',mosquitto:'mosquitto'};
   $('#mdHave').innerHTML=Object.entries(hv).map(([k,n])=>`<span class="chip ${H[k]?'ok':''}">${H[k]?'✓':'✗'} ${n}</span>`).join('');
   const all=Object.keys(hv).every(k=>H[k]),I=MD.install||{};
   $('#mdInst').innerHTML=I.busy?'<span class="tagx air">INSTALANDO</span>':all?'<span class="tagx rf">INSTALADO</span>':'<span class="tagx">SIN INSTALAR</span>';
-  $('#mdInstall').textContent=all?'Reinstalar / actualizar DMR':'Instalar DMR';$('#mdInstall').disabled=!!I.busy;
+  $('#mdInstall').textContent=all?'Reinstalar / actualizar MMDVM':'Instalar MMDVM';$('#mdInstall').disabled=!!I.busy;
   $('#mdLog').hidden=!(I.busy||I.log);$('#mdLog').textContent=(I.log||'')+(I.result&&!I.busy?'\n→ '+I.result:'');
   if(I.busy)$('#mdLog').scrollTop=1e9;
   const h=MD.hub;$('#mdHub').innerHTML=h?`SXceiver repartido: ${(h.fs/1000).toFixed(0)} kS/s · motor TETRA ${h.engine_connected?'<b style="color:var(--ok)">conectado</b>':'<b style="color:var(--bad)">sin conectar</b>'} · TX tarde ${h.tx_late} · errores SDR ${h.dev_rx_errors+h.dev_tx_errors}`+(h.dmr?` · DMR ${h.dmr.modem?'<b style="color:var(--ok)">MMDVM-IQ conectado</b>':'<b style="color:var(--bad)">sin MMDVM-IQ</b>'}${h.dmr.tx?' · <span class="tagx air">TX</span>':''}`:''):(MD.mode==='both'?'ea-sdrhub no responde':'—');
-  $('#mdSlots').innerHTML=MD.mode==='tetra'?'':[1,2].map(n=>{const s=(ST&&ST.dmr||{})[n];return s?`<div class="slot dmr busy"><div class="n">DMR TS${n}</div><div class="u">${flag(s)}${esc(s.callsign)}</div><div class="x">${/^PC /.test(s.gssi)?esc(s.gssi):'TG '+esc(s.gssi)}</div></div>`:`<div class="slot dmr"><div class="n">DMR TS${n}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('');
+  $('#mdSlots').innerHTML=MD.mode==='tetra'?'':mmCards();
   mdBand()}
 function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill._d=1;const d=c.dmr;
   $('#dCs').value=d.callsign||'';$('#dCs').placeholder=c.station.callsign||'';$('#dId').value=d.dmr_id||'';$('#dSuf').value=d.suffix||'';$('#dCc').value=d.colour_code??1;
   $('#dTx').value=mhz(d.tx_freq_hz);$('#dRx').value=mhz(d.rx_freq_hz);$('#dDup').checked=!!d.duplex;$('#dS1').checked=d.slot1!==false;$('#dS2').checked=d.slot2!==false;
   const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
-  $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;mdBand()}
+  $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;
+  const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
+  const y=d.ysf||{};$('#yStart').value=y.startup||'';$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
+  const nx=d.nxdn||{};$('#nId').value=nx.id||'';$('#nRan').value=nx.ran??1;$('#nStatic').value=nx.static||'';mmSecs();mdBand()}
 function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='both',dl=c.rf.dl_freq_hz,ul=dl+c.rf.duplex_hz;
   $('#dDup').disabled=both;if(both)$('#dDup').checked=true;
   const dup=$('#dDup').checked;$('#dRx').disabled=!dup;if(!dup)$('#dRx').value=$('#dTx').value;
-  $('#dDupHint').textContent=both?'Con TETRA + DMR siempre dúplex: los walkies DMR van en modo repetidor':'Apagado = hotspot simplex en una frecuencia (slot 2)';
+  $('#dDupHint').textContent=both?'Con TETRA + MMDVM siempre dúplex: los walkies van en modo repetidor':'Apagado = hotspot simplex en una frecuencia (slot 2)';
   if(!both){$('#dBand').textContent='';return}
   const tx=parseFloat($('#dTx').value)*1e6,rx=parseFloat($('#dRx').value)*1e6,ok=(f,c)=>Math.abs(f-c)<=252000&&Math.abs(f-c)>=25000;
   $('#dBand').innerHTML=`TX DMR permitido: ${mhz(dl-252000)}–${mhz(dl+252000)} MHz (sin pisar ${mhz(dl)}) ${ok(tx,dl)?'✓':'<b style="color:var(--bad)">✗</b>'}<br>RX DMR permitido: ${mhz(ul-252000)}–${mhz(ul+252000)} MHz (sin pisar ${mhz(ul)}) ${ok(rx,ul)?'✓':'<b style="color:var(--bad)">✗</b>'}`}
 $$('#mdModes .mode').forEach(m=>m.onclick=()=>{if(m.classList.contains('off'))return;MDsel=m.dataset.mode;mdRender()});
 ['#dTx','#dRx','#dDup'].forEach(id=>$(id).addEventListener('input',mdBand));$('#dDup').addEventListener('change',mdBand);
 $('#mdApply').onclick=async()=>{if(!MDsel)return;
-  const lbl={tetra:'TETRA',dmr:'DMR',both:'TETRA + DMR'}[MDsel];
+  const lbl={tetra:'TETRA',dmr:'DMR · YSF · NXDN',both:'TETRA + DMR · YSF · NXDN'}[MDsel];
   if(!confirmBox('¿Cambiar el modo de radio a '+lbl+'? La radio se corta unos segundos.'))return;
   $('#mdApply').disabled=true;toast('Cambiando de modo…');
   const ok=await post('api/dmr/mode',{mode:MDsel});$('#mdApply').disabled=false;
@@ -1054,9 +1082,12 @@ $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId')
   tx_mhz:$('#dTx').value,rx_mhz:$('#dDup').checked?$('#dRx').value:$('#dTx').value,duplex:$('#dDup').checked,slot1:$('#dS1').checked,slot2:$('#dS2').checked,
   rx_gain:$('#dRg').value,tx_gain:$('#dTg').value,rx_level:$('#dRl').value,tx_level:$('#dTl').value,level:$('#dLv').value,tetra_level:$('#dTlv').value,
   control_delay:$('#dCd').value,hub_lead_blocks:$('#dLead').value,tx_invert:$('#dTi').checked,rx_invert:$('#dRi').checked,cw_id:$('#dCw').checked,
-  network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value}};
+  network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value},
+  modes:{dmr:$('#mDmr').checked,ysf:$('#mYsf').checked,nxdn:$('#mNxdn').checked},
+  ysf:{startup:$('#yStart').value,inactivity_min:$('#yInact').value,revert:$('#yRev').checked,wiresx_passthrough:$('#yWx').checked},
+  nxdn:{id:$('#nId').value,ran:$('#nRan').value,static:$('#nStatic').value}};
   if(await post('api/dmr/config',b)){mdFill._d=0;CFG=null;await fetchState();mdLoad()}};
-$('#mdInstall').onclick=async()=>{if(!confirmBox('¿Instalar la parte DMR? Tarda entre 5 y 20 minutos y necesita internet. La BTS sigue funcionando mientras tanto.'))return;
+$('#mdInstall').onclick=async()=>{if(!confirmBox('¿Instalar DMR, YSF y NXDN? Tarda entre 5 y 25 minutos y necesita internet. La BTS sigue funcionando mientras tanto.'))return;
   await post('api/dmr/install',{});setTimeout(mdLoad,1500)};
 $('#mdLogBtn').onclick=async()=>{const o=$('#mdUnitLog');o.hidden=false;if(DEMO){o.textContent='En la Raspberry aquí verás el log del servicio.';return}
   try{const j=await(await fetch('api/dmr/log?unit='+$('#mdLogUnit').value)).json();o.textContent=(j.lines||[]).join('\n')||'(vacío)';o.scrollTop=1e9}catch(e){o.textContent='Error al leer el log'}};
@@ -1142,8 +1173,8 @@ function onEvent(ev){
 function render(){
   if(!ST)return;const c=CFG||ST.config;
   const eng=ST.engine,md=MODE();
-  if(md==='dmr'){$('#engTxt').textContent='Modo DMR';$('#engDot').className='dot ok'}
-  else{$('#engTxt').textContent=(eng==='active'?'BTS en el aire':eng==='demo'?'BTS (demo)':'BTS '+eng)+(md==='both'?' + DMR':'');
+  if(md==='dmr'){$('#engTxt').textContent='Modo MMDVM';$('#engDot').className='dot ok'}
+  else{$('#engTxt').textContent=(eng==='active'?'BTS en el aire':eng==='demo'?'BTS (demo)':'BTS '+eng)+(md==='both'?' + MMDVM':'');
   $('#engDot').className='dot '+(eng==='active'||eng==='demo'?'ok':eng==='activating'?'warn':'bad')}
   $('#demoChip').hidden=!DEMO&&!ST.demo;$('#sideVer').textContent='EA Station Multi '+((ST.system||{}).version||'');
   $('#nxStatus').textContent=ST.nextion?'● '+ST.nextion:'';
@@ -1180,9 +1211,7 @@ function render(){
     return `<div class="slot"><div class="n">TS${n}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('');
   // slots DMR
   const td=$('#tsDmr');td.hidden=md==='tetra';
-  if(md!=='tetra')td.innerHTML=[1,2].map(n=>{const s=(ST.dmr||{})[n];
-    return s?`<div class="slot dmr busy"><div class="n">DMR TS${n} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${flag(s)}${esc(s.callsign)}</div><div class="x">${/^PC /.test(s.gssi)?esc(s.gssi):'TG '+esc(s.gssi)}</div></div>`
-      :`<div class="slot dmr"><div class="n">DMR TS${n}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('');
+  if(md!=='tetra')td.innerHTML=mmCards();
   // eventos
   homeLh();
   renderEvFull();
@@ -1223,7 +1252,7 @@ function homeLh(){
   if(DEMO)LHH=ST.events.filter(e=>e.kind==='call_end').slice(0,8).map(e=>({...e,start:e.t-(e.dur||0)}));
   else if(Date.now()-LHHt>30000){LHHt=Date.now();homeLhLoad().then(homeLh)}
   const live=Object.entries(ST.timeslots||{}).filter(([n,s])=>s&&s.use==='voz'&&s.issi).map(([n,s])=>({...s,ts:n})).concat(dmrLive());
-  const row=(r,on)=>`<div class="row"><div class="ico ${on?'unreg':'call'}">${on?'●':'▶'}</div><div class="main">${flag(r)}<b>${esc(r.callsign)}</b> ${modeTag(r)}<span class="hint">${/^PC /.test(r.gssi)?esc(r.gssi):'TG '+esc(r.gssi)}</span>
+  const row=(r,on)=>`<div class="row"><div class="ico ${on?'unreg':'call'}">${on?'●':'▶'}</div><div class="main">${flag(r)}<b>${esc(r.callsign)}</b> ${modeTag(r)}<span class="hint">${esc(tgTxt(r.gssi))}</span>
     <div class="sub">${esc([r.name,r.city||r.country].filter(Boolean).join(' · '))}${r.name||r.city||r.country?' · ':''}${r.source==='red'?'Red':'RF'}${on?'':' · '+(r.dur??'')+' s'}</div></div>
     <div class="time">${on?'<span class="tagx air">EN EL AIRE</span>':fmtWhen(r.start)}</div></div>`;
   $('#lhShort').innerHTML=live.map(s=>row(s,true)).join('')+LHH.slice(0,8-live.length).map(r=>row(r)).join('')||'<div class="hint">Todavía no ha hablado nadie</div>'}
@@ -1517,17 +1546,18 @@ let LHD={rows:[],tgs:[],total:0},LHU=false,lhT=null;
 const lhOn=()=>$('#v-lh').classList.contains('on');
 function fmtWhen(t){const d=new Date(t*1000),n=new Date();const hm=d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
   return d.toDateString()===n.toDateString()?hm:d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit'})+' '+hm}
-const modeTag=r=>r.mode==='dmr'?'<span class="tagx dmr">DMR</span> ':(MODE()!=='tetra'?'<span class="tagx tet">TETRA</span> ':'');
+const modeTag=r=>['dmr','ysf','nxdn'].includes(r.mode)?`<span class="tagx ${r.mode}">${r.mode.toUpperCase()}</span> `:(MODE()!=='tetra'?'<span class="tagx tet">TETRA</span> ':'');
+const tgTxt=g=>/^\d+$/.test(String(g))?'TG '+g:String(g||'');
 const MODE=()=>((CFG||ST&&ST.config||{}).radio||{}).mode||'tetra';
 function lhRow(r,live){const src=modeTag(r)+(r.source==='red'?'<span class="tagx">RED</span>':'<span class="tagx rf">RF</span>');
   const loc=[r.city,r.region,r.country].filter(Boolean).join(', ');
   return `<tr class="${live?'live':''}"><td class="mono hint">${live?'<span class="tagx air">EN EL AIRE</span>':fmtWhen(r.start)}</td><td>${flag(r)}<b>${esc(r.callsign)}</b><div class="hint mono" style="font-size:11px">${esc(r.issi)}</div></td>
-    <td class="wrap">${esc(r.name||'')}</td><td class="wrap hint">${esc(loc)}</td><td class="mono">TG ${esc(r.gssi)}</td>
-    <td class="mono">${live?'<span class="lhlive" data-s="'+r.since+'"></span>':(r.dur??'')+' s'}</td><td>${src} <span class="hint mono">TS${esc(r.ts)}</span></td>${LHU?`<td class="mono">${r.count||1}</td>`:''}</tr>`}
+    <td class="wrap">${esc(r.name||'')}</td><td class="wrap hint">${esc(loc)}</td><td class="mono">${esc(tgTxt(r.gssi))}</td>
+    <td class="mono">${live?'<span class="lhlive" data-s="'+r.since+'"></span>':(r.dur??'')+' s'}</td><td>${src}${+r.ts?` <span class="hint mono">TS${esc(r.ts)}</span>`:''}</td>${LHU?`<td class="mono">${r.count||1}</td>`:''}</tr>`}
 function lhRender(){
   const f={tg:$('#lhTg').value,src:$('#lhSrc').value,q:$('#lhQ').value.trim().toLowerCase()};
   const live=Object.entries(ST&&ST.timeslots||{}).filter(([n,s])=>s&&s.use==='voz'&&s.issi).map(([n,s])=>({...s,ts:n})).concat(dmrLive())
-    .filter(s=>!$('#lhMode').value||($('#lhMode').value==='dmr')===(s.mode==='dmr'))
+    .filter(s=>{const m=$('#lhMode').value;return !m||(m==='mmdvm'?!!s.mode:m==='tetra'?!s.mode:s.mode===m)})
     .filter(s=>(!f.tg||s.gssi===f.tg)&&(!f.src||s.source===f.src)&&(!f.q||[s.callsign,s.name,s.city,s.country,s.issi].join(' ').toLowerCase().includes(f.q)));
   $('#lhCntH').hidden=!LHU;
   $('#lhTable').innerHTML=live.map(s=>lhRow(s,true)).join('')+LHD.rows.map(r=>lhRow(r)).join('');
@@ -1893,8 +1923,9 @@ function startDemo(){if(DEMO)return;DEMO=true;
       {id:'core-lan',name:'Core en casa (LAN)',core_host:'10.0.0.50',core_port:9000,core_tls:false,mcc:901,mnc:1,core_user:'1000001',core_pass:'••••',talkgroups:[214,91],timers:{reconnect_delay_secs:5,backhaul_hysteresis_secs:0}},
       {id:'pruebas',name:'Servidor de pruebas',core_host:'tetra.ejemplo.net',core_port:9000,core_tls:true,mcc:901,mnc:2,core_user:'1000001',core_pass:'',talkgroups:[91,214]}]};
   CFG.radio=CFG.radio||{mode:/both/.test(location.search)?'both':'tetra'};CFG.dmr=CFG.dmr||{dmr_id:'2140001',suffix:'',callsign:'',tx_freq_hz:CFG.rf.dl_freq_hz+150000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+150000,duplex:true,colour_code:1,slot1:true,slot2:true,
-    network:{name:'BrandMeister',host:'master.ejemplo.net',port:62031,password:''},rx_gain:50,tx_gain:30,rx_level:50,tx_level:50,level:0.3,tetra_level:0.8,control_delay:-1,hub_lead_blocks:4,tx_invert:true,rx_invert:false,cw_id:false};
-  ST={engine:'demo',demo:true,nextion:'conectada en /dev/serial0',terminals:[],timeslots:{1:{use:'MCCH'},2:null,3:null,4:null},dmr:{1:null,2:null},events:[],activity:Array.from({length:60},()=>Math.random()<.4?Math.floor(Math.random()*4):0),
+    network:{name:'BrandMeister',host:'master.ejemplo.net',port:62031,password:''},rx_gain:50,tx_gain:30,rx_level:50,tx_level:50,level:0.3,tetra_level:0.8,control_delay:-1,hub_lead_blocks:4,tx_invert:true,rx_invert:false,cw_id:false,
+    modes:{dmr:true,ysf:true,nxdn:true},ysf:{startup:'ES ADER',inactivity_min:10,revert:false,wiresx_passthrough:false},nxdn:{id:'12345',ran:1,static:'65000'}};
+  ST={engine:'demo',demo:true,nextion:'conectada en /dev/serial0',terminals:[],timeslots:{1:{use:'MCCH'},2:null,3:null,4:null},dmr:{1:null,2:null,ysf:null,nxdn:null},events:[],activity:Array.from({length:60},()=>Math.random()<.4?Math.floor(Math.random()*4):0),
     care:{log2ram_installed:true,log2ram_active:true,journald_limits:true,journal_bytes:31e6,varlog_bytes:36e6,dev:'mmcblk0',written_mb:84.2,written_mb_day:96.3,uptime_h:21,watchdog_dev:true,watchdog_conf:true,watchdog_runtime:'15s',watchdog_active:true,busy:'',msg:''},health:{supported:true,level:'ok',uv_now:false,uv_boot:true,thr_now:[],thr_boot:['tensión baja'],uv_count:1,uv_last:now()-5400,temp:52.4,temp_max:58.1,volt:1.2875,temp_level:'ok',raw:'0x50000',temp_warn:70,temp_crit:80,temps:Array.from({length:120},(_,i)=>+(50+6*Math.sin(i/15)+Math.random()).toFixed(1))},radioid:{enabled:true,url:'https://radioid.net/static/user.csv',refresh_hours:24,count:287412,updated:now()-7200,status:'lista'},uptime:now()-3600*5.3,emergencies:/emerg/.test(location.search)?[{issi:'2140001',kind:'estado',dst:'214',since:now()-42,callsign:'EA0DM1',name:'Operador 1',city:'Córdoba',region:'Andalucía',country:'España',cc:'es',lat:37.8882,lon:-4.7794,pos_t:now()-20}]:[],calls_today:37,sds_today:6,config:CFG,system:{model:'Raspberry Pi 3 Model B Plus Rev 1.3',hostname:'eastation',ip:['10.0.0.20','10.0.0.21'],version:'0.3.0',cpu_pct:23,mem_pct:41,disk_pct:18,temp_c:52.4}};
   const ev=(k,o)=>{const e={t:now(),kind:k,...o};ST.events.unshift(e);ST.events.length=Math.min(ST.events.length,300);
     demoLog.push(new Date().toISOString()+' INFO tetra_entities '+k+' '+JSON.stringify(o));if(demoLog.length>300)demoLog.shift()};
@@ -1912,9 +1943,10 @@ function startDemo(){if(DEMO)return;DEMO=true;
     else{const t=ST.terminals.find(x=>x.online);if(t){t.online=false;ev('deregister',{...t})}}
     ST.system.cpu_pct=Math.round(15+Math.random()*25);ST.system.temp_c=50+Math.random()*6;render();loop()},2500+Math.random()*4000)})();
   // DMR de demostración (modos dmr y both)
-  (function dloop(){setTimeout(()=>{if(MODE()!=='tetra'){const sl=Math.random()<.5?1:2;if(!ST.dmr[sl]){const u=U[Math.floor(Math.random()*U.length)],src=Math.random()<.6?'red':'rf',tg=['214','2141','91'][Math.floor(Math.random()*3)];
-      ST.dmr[sl]={use:'voz',mode:'dmr',...I(u),gssi:tg,since:now(),source:src,ts:sl};ST.calls_today++;render();
-      setTimeout(()=>{const x=ST.dmr[sl];ST.dmr[sl]=null;ev('call_end',{...I(u),ts:sl,gssi:tg,dur:+(now()-x.since).toFixed(1),mode:'dmr',source:src});render()},2500+Math.random()*6000)}}dloop()},3000+Math.random()*5000)})();
+  (function dloop(){setTimeout(()=>{if(MODE()!=='tetra'){const k=['1','2','ysf','nxdn'][Math.floor(Math.random()*4)],mode=/^\d$/.test(k)?'dmr':k;if(!ST.dmr[k]){const u=U[Math.floor(Math.random()*U.length)],src=Math.random()<.6?'red':'rf',
+      tg=mode==='dmr'?['214','2141','91'][Math.floor(Math.random()*3)]:mode==='ysf'?'ES ADER':'65000';
+      ST.dmr[k]={use:'voz',mode,...I(u),gssi:tg,since:now(),source:src,ts:mode==='dmr'?+k:0};ST.calls_today++;render();
+      setTimeout(()=>{const x=ST.dmr[k];ST.dmr[k]=null;ev('call_end',{...I(u),ts:x.ts,gssi:tg,dur:+(now()-x.since).toFixed(1),mode,source:src});render()},2500+Math.random()*6000)}}dloop()},2500+Math.random()*4000)})();
   setInterval(()=>{ST.activity.push(0);ST.activity.shift()},60000);
   ST.link='demo';ST.brew=true;let tq=0;
   setInterval(()=>{const n=512,sr=6e5,sp=[],iq=[];for(let k=0;k<n;k++){const f=(k-n/2)*sr/n;sp.push(Math.round((-95+(Math.random()*8-4)+75*Math.exp(-((f/9000)**2)))*10))}

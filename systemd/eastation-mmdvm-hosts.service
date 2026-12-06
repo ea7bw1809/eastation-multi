@@ -1,0 +1,7 @@
+[Unit]
+Description=EA Station Multi - actualizar listas de reflectores YSF/NXDN
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/eastation/dmr/update-hosts.sh

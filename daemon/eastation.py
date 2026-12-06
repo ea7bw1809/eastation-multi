@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -189,6 +189,25 @@ class RadioID:
                 if row: r = dict(zip(self.COLS, row)); break
             if len(self.cache) > 4000: self.cache.clear()
             self.cache[s] = r
+            return r
+
+    def lookup_cs(self, cs):
+        """Busca por indicativo (YSF y NXDN no llevan DMR ID)."""
+        cs = re.sub(r"[^A-Z0-9]", "", str(cs or "").upper().split("-")[0].split("/")[0])
+        if not cs or not self.c.get("enabled"): return None
+        key = "cs:" + cs
+        with self.lock:
+            if key in self.cache: return self.cache[key]
+            if not self.db: return None
+            if not getattr(self, "_cs_index", False):
+                try: self.db.execute("CREATE INDEX IF NOT EXISTS users_cs ON users(callsign)"); self.db.commit()
+                except Exception: pass
+                self._cs_index = True
+            row = self.db.execute("SELECT callsign,first,last,city,state,country FROM users WHERE callsign=? LIMIT 1",
+                                  (cs,)).fetchone()
+            r = dict(zip(self.COLS, row)) if row else None
+            if len(self.cache) > 4000: self.cache.clear()
+            self.cache[key] = r
             return r
 
     def update(self):
@@ -436,8 +455,9 @@ class LastHeard:
 
     def query(self, limit=100, unique=False, tg="", q="", source="", mode=""):
         where, args = [], []
-        if mode == "dmr": where.append("mode = 'dmr'")
-        elif mode == "tetra": where.append("COALESCE(mode,'') <> 'dmr'")
+        if mode in ("dmr", "ysf", "nxdn"): where.append("mode = ?"); args.append(mode)
+        elif mode == "mmdvm": where.append("mode IN ('dmr','ysf','nxdn')")
+        elif mode == "tetra": where.append("COALESCE(mode,'') = ''")
         if tg: where.append("gssi = ?"); args.append(str(tg))
         if source in ("rf", "red"): where.append("source = ?"); args.append(source)
         if q:
@@ -864,6 +884,10 @@ DEFAULT_CFG = {
             "network": {"name": "BrandMeister", "host": "", "port": 62031, "password": ""},
             "rx_gain": 50, "tx_gain": 30, "tx_invert": True, "rx_invert": False, "rx_level": 50, "tx_level": 50,
             "rx_offset": 0, "tx_offset": 0,
+            # modos de MMDVM-Host (cambia solo al modo de quien habla, como Pi-Star)
+            "modes": {"dmr": True, "ysf": False, "nxdn": False},
+            "ysf": {"startup": "", "inactivity_min": 10, "revert": False, "wiresx_passthrough": False},
+            "nxdn": {"id": "", "ran": 1, "static": "", "startup": ""},
             # solo TETRA + DMR: nivel de cada señal en el TX compartido, retardo de marcas y adelanto del hub
             "level": 0.3, "tetra_level": 0.8, "control_delay": -1, "hub_lead_blocks": 4},
     # Perfiles de conexión a distintos servidores Brew. Uno está activo.
@@ -913,27 +937,35 @@ class State:
         self.segs = {}                 # ts -> tramo en curso (quién habla ahora) para Last Heard
         self.emerg = {}                # issi -> emergencia activa (estado de emergencia o llamada de emergencia)
         self.pos = {}                  # issi -> (lat, lon, t) última posición LIP recibida por RF
-        self.dmr = {1: None, 2: None}  # slots DMR en el aire (modos dmr y both)
+        # quién habla en MMDVM (modos dmr y both): 1 y 2 = slots DMR, "ysf", "nxdn"
+        self.dmr = {1: None, 2: None, "ysf": None, "nxdn": None}
 
-    def dmr_start(self, slot, src, dst, group, source):
-        inf = self.info(src); now = time.time()
+    def mm_start(self, key, src, dst, source, mode, callsign=None):
+        """Empieza un pase MMDVM. src: DMR ID, indicativo YSF o ID NXDN; dst: TG ya formateado."""
+        inf = self.info(callsign or src); now = time.time()
+        if callsign: inf["callsign"] = callsign
         with self.lock:
-            old = self.dmr.get(slot)
+            old = self.dmr.get(key)
             if old and old.get("issi") == str(src): return
-            self.dmr[slot] = {"use": "voz", "mode": "dmr", "issi": str(src), "callsign": inf["callsign"],
-                              "gssi": str(dst or "?") if group else "PC " + str(dst or "?"), "since": now,
-                              "source": source, "ts": slot, **{k: inf[k] for k in self.PUBLIC if k in inf}}
-            seg = dict(self.dmr[slot])
+            self.dmr[key] = {"use": "voz", "mode": mode, "issi": str(src), "callsign": inf["callsign"],
+                             "gssi": str(dst or "?"), "since": now, "source": source,
+                             "ts": key if isinstance(key, int) else 0, **{k: inf[k] for k in self.PUBLIC if k in inf}}
+            seg = dict(self.dmr[key])
             self.calls_today += 1; self.activity[-1] += 1
         if old and LH: LH.add(old, now)
-        self.emit("call_start", issi=str(src), callsign=inf["callsign"], gssi=seg["gssi"], ts=slot, source=source, mode="dmr")
+        self.emit("call_start", issi=str(src), callsign=inf["callsign"], gssi=seg["gssi"], ts=seg["ts"], source=source, mode=mode)
 
-    def dmr_end(self, slot, ber=None):
-        with self.lock: seg = self.dmr.get(slot); self.dmr[slot] = None
+    def mm_end(self, key):
+        with self.lock: seg = self.dmr.get(key); self.dmr[key] = None
         if not seg: return
         if LH: LH.add(seg, time.time())
-        self.emit("call_end", ts=slot, issi=seg["issi"], callsign=seg["callsign"], gssi=seg["gssi"],
-                  dur=round(time.time() - seg["since"], 1), source=seg["source"], mode="dmr")
+        self.emit("call_end", ts=seg["ts"], issi=seg["issi"], callsign=seg["callsign"], gssi=seg["gssi"],
+                  dur=round(time.time() - seg["since"], 1), source=seg["source"], mode=seg["mode"])
+
+    def dmr_start(self, slot, src, dst, group, source):
+        self.mm_start(slot, src, str(dst or "?") if group else "PC " + str(dst or "?"), source, "dmr")
+
+    def dmr_end(self, slot, ber=None): self.mm_end(slot)
 
     def emerg_add(self, issi, kind, dst="", t0=None):
         issi = str(issi)
@@ -984,7 +1016,8 @@ class State:
 
     def info(self, issi):
         """Datos de un ISSI: users.csv local > RadioID > prefijo del indicativo > prefijo del ID."""
-        s = str(issi or ""); u = self.users.get(s, {}); r = (RID.lookup(s) if RID else None) or {}
+        s = str(issi or ""); u = self.users.get(s, {})
+        r = ((RID.lookup(s) if s.isdigit() else RID.lookup_cs(s)) if RID else None) or {}
         cs = u.get("callsign") or r.get("callsign") or s
         name = u.get("name") or " ".join(x for x in (r.get("first"), r.get("last")) if x).strip()
         city = r.get("city", ""); region = u.get("region") or r.get("state", "")
@@ -1810,7 +1843,13 @@ SDSCMD = None
 DMR_DIR = ETC + "/dmr"
 DMR_BIN = "/opt/eastation/dmr/bin"
 DMR_UNITS = {"hub": "eastation-sdrhub.service", "iq": "eastation-mmdvmiq.service",
-             "host": "eastation-mmdvmhost.service", "gw": "eastation-dmrgw.service"}
+             "host": "eastation-mmdvmhost.service", "gw": "eastation-dmrgw.service",
+             "ysf": "eastation-ysfgw.service", "nxdn": "eastation-nxdngw.service"}
+GW_OF = {"gw": "dmr", "ysf": "ysf", "nxdn": "nxdn"}   # pasarela -> modo que la necesita
+
+def mm_modes(c):
+    m = c["dmr"].get("modes") or {}
+    return {k: bool(m.get(k, k == "dmr")) for k in ("dmr", "ysf", "nxdn")}
 HUB_STATUS = "/run/eastation/sdrhub.json"
 HUB_FS = 600000
 HUB_BAND = 0.42 * HUB_FS          # ±252 kHz útiles alrededor del centro
@@ -1827,7 +1866,8 @@ def can_simultaneous():
     return bool(re.search(r"Raspberry Pi (4|5|500)|Compute Module (4|5)", m)), m
 
 def dmr_installed():
-    have = {n: os.path.isfile(os.path.join(DMR_BIN, n)) for n in ("MMDVM-IQ", "MMDVM-Host", "DMRGateway", "ea-sdrhub")}
+    have = {n: os.path.isfile(os.path.join(DMR_BIN, n)) for n in ("MMDVM-IQ", "MMDVM-Host", "DMRGateway", "YSFGateway",
+                                                                   "NXDNGateway", "ea-sdrhub")}
     have["eahub_module"] = any(os.path.isfile(os.path.join(d, "libeaHubSupport.so")) for d in
                                ("/usr/local/lib/SoapySDR/modules0.8", "/usr/lib/aarch64-linux-gnu/SoapySDR/modules0.8",
                                 "/usr/local/lib/aarch64-linux-gnu/SoapySDR/modules0.8", "/usr/lib/SoapySDR/modules0.8"))
@@ -1844,8 +1884,13 @@ def dmr_errors(c, mode=None):
     """Comprueba los ajustes DMR para el modo pedido. Devuelve una lista de errores."""
     mode = mode or radio_mode(c); d = c["dmr"]; e = []
     if mode == "tetra": return e
+    mm = mm_modes(c)
+    if not any(mm.values()): e.append("Activa al menos un modo (DMR, YSF o NXDN)")
     did = str(d.get("dmr_id") or "").strip()
-    if not re.fullmatch(r"\d{6,7}", did): e.append("DMR ID: pon tu DMR ID de 7 cifras")
+    if not re.fullmatch(r"\d{6,7}", did): e.append("DMR ID: pon tu DMR ID de 7 cifras (lo usan también YSF y las redes)")
+    if mm["nxdn"]:
+        nid = str((d.get("nxdn") or {}).get("id") or "").strip()
+        if not nid.isdigit() or not 1 <= int(nid) <= 65519: e.append("NXDN ID: entre 1 y 65519")
     suf = str(d.get("suffix") or "").strip()
     if suf and not re.fullmatch(r"\d{2}", suf): e.append("Sufijo: 2 cifras (01-99) o vacío")
     if not re.fullmatch(r"[A-Z0-9]{3,8}", str(d.get("callsign") or c["station"]["callsign"]).upper()):
@@ -1854,7 +1899,7 @@ def dmr_errors(c, mode=None):
     for nm, f in (("TX", tx), ("RX", rx)):
         if not 400_000_000 <= f <= 480_000_000: e.append(f"Frecuencia DMR {nm} fuera de 400-480 MHz")
     if not 0 <= int(d.get("colour_code", 1)) <= 15: e.append("Código de color DMR: 0-15")
-    if not str(d["network"].get("host") or "").strip(): e.append("Servidor DMR (máster): falta la dirección")
+    if mm["dmr"] and not str(d["network"].get("host") or "").strip(): e.append("Servidor DMR (máster): falta la dirección")
     if mode == "both":
         ok, model = can_simultaneous()
         if not ok: e.append(f"TETRA + DMR a la vez necesita una Raspberry Pi 4 o 5 (esta es: {model or 'desconocida'})")
@@ -1877,7 +1922,7 @@ def _ini(sections):
 
 def dmr_files(c, mode):
     """Contenido de los ficheros de configuración de MMDVM-IQ, MMDVM-Host, DMRGateway y ea-sdrhub."""
-    d = c["dmr"]; st = c["station"]; nw = d["network"]
+    d = c["dmr"]; st = c["station"]; nw = d["network"]; mm = mm_modes(c); nx = d.get("nxdn") or {}
     did = str(d.get("dmr_id") or "0").strip(); suf = str(d.get("suffix") or "").strip()
     rpt_id = did + suf if suf else did
     cs = str(d.get("callsign") or st["callsign"]).upper()
@@ -1911,18 +1956,59 @@ def dmr_files(c, mode):
                    ("UseCOSAsLockout", 0), ("Trace", 0), ("Debug", 0)]),
         ("Transparent Data", [("Enable", 0)]),
         ("D-Star", [("Enable", 0)]),
-        ("DMR", [("Enable", 1), ("Beacons", 0), ("ColorCode", int(d.get("colour_code", 1))), ("SelfOnly", 0),
+        ("DMR", [("Enable", mm["dmr"]), ("Beacons", 0), ("ColorCode", int(d.get("colour_code", 1))), ("SelfOnly", 0),
                  ("EmbeddedLCOnly", 0), ("DumpTAData", 1), ("TalkerAlias", 0), ("CallHang", 3), ("TXHang", 4), ("Protect", 0)]),
         ("DMR Trunking", [("Enable", 0)]),
-        ("System Fusion", [("Enable", 0)]), ("P25", [("Enable", 0)]), ("NXDN", [("Enable", 0)]),
+        ("System Fusion", [("Enable", mm["ysf"]), ("LowDeviation", 0), ("SelfOnly", 0), ("TXHang", 4), ("RemoteGateway", 0)]),
+        ("P25", [("Enable", 0)]),
+        ("NXDN", [("Enable", mm["nxdn"]), ("Id", int(nx.get("id") or 0)), ("RAN", int(nx.get("ran") or 1)), ("SelfOnly", 0),
+                  ("RemoteGateway", 0), ("TXHang", 5)]),
         ("POCSAG", [("Enable", 0)]), ("FM", [("Enable", 0)]),
         ("D-Star Network", [("Enable", 0)]),
-        ("DMR Network", [("Enable", 1), ("LocalAddress", "127.0.0.1"), ("LocalPort", 62032), ("GatewayAddress", "127.0.0.1"),
+        ("DMR Network", [("Enable", mm["dmr"]), ("LocalAddress", "127.0.0.1"), ("LocalPort", 62032), ("GatewayAddress", "127.0.0.1"),
                          ("GatewayPort", 62031), ("Jitter", 360), ("Slot1", bool(d.get("slot1", True)) if duplex else False),
                          ("Slot2", bool(d.get("slot2", True))), ("Debug", 0)]),
-        ("System Fusion Network", [("Enable", 0)]), ("P25 Network", [("Enable", 0)]),
-        ("NXDN Network", [("Enable", 0)]), ("POCSAG Network", [("Enable", 0)]), ("FM Network", [("Enable", 0)]),
+        ("System Fusion Network", [("Enable", mm["ysf"]), ("LocalAddress", "127.0.0.1"), ("LocalPort", 3200),
+                                   ("GatewayAddress", "127.0.0.1"), ("GatewayPort", 4200), ("Debug", 0)]),
+        ("P25 Network", [("Enable", 0)]),
+        ("NXDN Network", [("Enable", mm["nxdn"]), ("Protocol", "Icom"), ("LocalAddress", "127.0.0.1"), ("LocalPort", 14021),
+                          ("GatewayAddress", "127.0.0.1"), ("GatewayPort", 14020), ("Jitter", 320), ("Debug", 0)]),
+        ("POCSAG Network", [("Enable", 0)]), ("FM Network", [("Enable", 0)]),
     ])
+    info = [("RXFrequency", rx), ("TXFrequency", tx), ("Power", 1), ("Latitude", float(st.get("lat") or 0)),
+            ("Longitude", float(st.get("lon") or 0)), ("Height", 0), ("Name", (st.get("location") or "")[:20] or "EA Station"),
+            ("Description", "EA Station Multi")]
+    if mm["ysf"]:
+        y = d.get("ysf") or {}
+        net = [("InactivityTimeout", int(y.get("inactivity_min") or 10)), ("Reconnect", 1), ("Revert", bool(y.get("revert"))), ("Debug", 0)]
+        if str(y.get("startup") or "").strip(): net.insert(0, ("Startup", str(y["startup"]).strip()))
+        files["ysfgateway.ini"] = _ini([
+            ("General", [("Callsign", cs), ("Suffix", "RPT"), ("Id", did), ("RptAddress", "127.0.0.1"), ("RptPort", 3200),
+                         ("LocalAddress", "127.0.0.1"), ("LocalPort", 4200), ("WiresXCommandPassthrough", bool(y.get("wiresx_passthrough"))),
+                         ("Debug", 0), ("Daemon", 0)]),
+            ("Info", info), ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]), ("APRS", [("Enable", 0)]),
+            ("MQTT", [("Address", "127.0.0.1"), ("Port", 1883), ("Keepalive", 60), ("Auth", 0), ("Name", "eastation-ysfgw")]),
+            ("Network", net),
+            ("YSF Network", [("Enable", 1), ("Port", 42000), ("Hosts", "/opt/eastation/dmr/YSFHosts.json"), ("ReloadTime", 60),
+                             ("ParrotAddress", "127.0.0.1"), ("ParrotPort", 42012)]),
+            ("FCS Network", [("Enable", 1), ("Rooms", "/opt/eastation/dmr/FCSRooms.txt"), ("Port", 42001)]),
+            ("GPSD", [("Enable", 0)]), ("Remote Commands", [("Enable", 0)]),
+        ])
+    if mm["nxdn"]:
+        static = ",".join(x for x in re.split(r"[ ,;]+", str(nx.get("static") or "")) if x.isdigit())
+        nnet = [("Port", 14050), ("HostsFile1", "/opt/eastation/dmr/NXDNHosts.json"), ("HostsFile2", "/opt/eastation/dmr/NXDNHosts-local.txt"),
+                ("ReloadTime", 60), ("ParrotAddress", "127.0.0.1"), ("ParrotPort", 42021), ("RFHangTime", 120),
+                ("NetHangTime", 60), ("Debug", 0)]
+        if static: nnet.insert(6, ("Static", static))
+        files["nxdngateway.ini"] = _ini([
+            ("General", [("Callsign", cs), ("Suffix", "NXDN"), ("RptProtocol", "Icom"), ("RptAddress", "127.0.0.1"),
+                         ("RptPort", 14021), ("LocalPort", 14020), ("Debug", 0), ("Daemon", 0)]),
+            ("Info", info), ("Voice", [("Enabled", 0)]), ("APRS", [("Enable", 0)]),
+            ("Id Lookup", [("Name", "/var/lib/eastation/NXDN.csv"), ("Time", 24)]),
+            ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]),
+            ("MQTT", [("Address", "127.0.0.1"), ("Port", 1883), ("Keepalive", 60), ("Auth", 0), ("Name", "eastation-nxdngw")]),
+            ("Network", nnet), ("GPSD", [("Enable", 0)]), ("Remote Commands", [("Enable", 0)]),
+        ])
     files["dmrgateway.ini"] = _ini([
         ("General", [("Id", rpt_id), ("Timeout", 10), ("RptAddress", "127.0.0.1"), ("RptPort", 62032),
                      ("LocalAddress", "127.0.0.1"), ("LocalPort", 62031), ("RuleTrace", 0), ("Daemon", 0),
@@ -1964,7 +2050,7 @@ def write_dmr_files(c, mode):
         p = os.path.join(DMR_DIR, name); tmp = p + ".tmp"
         with open(tmp, "w") as f: f.write(txt)
         os.chmod(tmp, 0o600); os.replace(tmp, p)
-    for f in ("/var/lib/eastation/DMRIds.dat", "/var/lib/eastation/NXDN.csv"):
+    for f in ("/var/lib/eastation/DMRIds.dat", "/var/lib/eastation/NXDN.csv", "/opt/eastation/dmr/NXDNHosts-local.txt"):
         if not os.path.exists(f):
             os.makedirs(os.path.dirname(f), exist_ok=True); open(f, "a").close()
 
@@ -1980,7 +2066,9 @@ def apply_mode(cfg, new_mode=None):
     if errs: return False, "; ".join(errs)
     have = dmr_installed()
     if mode != "tetra":
-        need = ["MMDVM-IQ", "MMDVM-Host", "DMRGateway", "mosquitto"] + (["ea-sdrhub", "eahub_module"] if mode == "both" else [])
+        mm = mm_modes(c)
+        need = (["MMDVM-IQ", "MMDVM-Host", "mosquitto"] + (["DMRGateway"] if mm["dmr"] else []) + (["YSFGateway"] if mm["ysf"] else [])
+                + (["NXDNGateway"] if mm["nxdn"] else []) + (["ea-sdrhub", "eahub_module"] if mode == "both" else []))
         miss = [n for n in need if not have.get(n)]
         if miss: return False, "falta instalar el DMR (" + ", ".join(miss) + "): pulsa «Instalar DMR»"
     eng = c["engine"]["unit"]
@@ -1989,7 +2077,7 @@ def apply_mode(cfg, new_mode=None):
     # 1) parar lo que sobra
     if mode != "both": systemctl("disable", DMR_UNITS["hub"]); systemctl("stop", DMR_UNITS["hub"])
     if mode == "tetra":
-        for u in ("gw", "host", "iq"): systemctl("disable", DMR_UNITS[u]); systemctl("stop", DMR_UNITS[u])
+        for u in ("gw", "ysf", "nxdn", "host", "iq"): systemctl("disable", DMR_UNITS[u]); systemctl("stop", DMR_UNITS[u])
     else:
         write_dmr_files(c, mode)
         systemctl("stop", DMR_UNITS["iq"])
@@ -2012,11 +2100,14 @@ def apply_mode(cfg, new_mode=None):
         steps.append("BTS TETRA en marcha" if ok else "la BTS TETRA no arranca: " + msg[:120])
     if mode != "tetra":
         systemctl("enable", "mosquitto.service"); systemctl("start", "mosquitto.service")
-        for u in ("gw", "host", "iq"):
+        mm = mm_modes(c)
+        for u in ("gw", "ysf", "nxdn", "host", "iq"):
+            if u in GW_OF and not mm[GW_OF[u]]:
+                systemctl("disable", DMR_UNITS[u]); systemctl("stop", DMR_UNITS[u]); continue
             systemctl("enable", DMR_UNITS[u]); ok, msg = systemctl("restart", DMR_UNITS[u])
             if not ok: steps.append(f"{DMR_UNITS[u]} no arranca: {msg[:120]}")
-        steps.append("DMR en marcha")
-    S.emit("config", text="Modo de radio: " + {"tetra": "TETRA", "dmr": "DMR", "both": "TETRA + DMR"}[mode])
+        steps.append(" + ".join(k.upper() for k, v in mm.items() if v) + " en marcha")
+    S.emit("config", text="Modo de radio: " + {"tetra": "TETRA", "dmr": "MMDVM", "both": "TETRA + MMDVM"}[mode])
     return True, " · ".join(steps)
 
 def dmr_status(c):
@@ -2027,7 +2118,8 @@ def dmr_status(c):
     try:
         with open(HUB_STATUS) as f: st["hub"] = json.load(f)
     except Exception: pass
-    with S.lock: st["slots"] = {k: (dict(v) if v else None) for k, v in S.dmr.items()}
+    with S.lock: st["slots"] = {str(k): (dict(v) if v else None) for k, v in S.dmr.items()}
+    st["modes"] = mm_modes(c)
     return st
 
 class DmrInstaller:
@@ -2100,6 +2192,26 @@ class DmrListener:
             time.sleep(5)
 
     def handle(self, m):
+        y = m.get("YSF")
+        if isinstance(y, dict):
+            act = y.get("action"); src = "red" if y.get("source") == "network" else "rf"
+            cs = str(y.get("src_callsign") or "").strip()
+            if act in ("start", "late_entry") and cs:
+                dg = y.get("dg-id"); refl = str(y.get("reflector") or "").strip()
+                S.mm_start("ysf", cs, refl or (f"DG-ID {dg}" if dg not in (None, "") else "YSF"), src, "ysf", callsign=cs.split("-")[0].split("/")[0])
+            elif act in ("end", "lost", "rejected", "timeout"):
+                S.mm_end("ysf")
+            return
+        n = m.get("NXDN")
+        if isinstance(n, dict):
+            act = n.get("action"); src = "red" if n.get("source") == "network" else "rf"
+            if act in ("start", "late_entry") and n.get("src_id"):
+                info = str(n.get("src_info") or "").strip(); cs = info.split()[0] if info else None
+                dst = str(n.get("dst_id") or "?") if n.get("group") == "yes" else "PC " + str(n.get("dst_id") or "?")
+                S.mm_start("nxdn", n["src_id"], dst, src, "nxdn", callsign=cs)
+            elif act in ("end", "lost", "rejected", "timeout"):
+                S.mm_end("nxdn")
+            return
         d = m.get("DMR")
         if not isinstance(d, dict): return
         act = d.get("action"); slot = int(d.get("slot") or 0)
@@ -2984,6 +3096,24 @@ class Handler(BaseHTTPRequestHandler):
                         v = float(b[k])
                         if not 0.0 < v <= 1.0: raise ValueError(f"{k}: entre 0 y 1")
                         d[k] = v
+                if isinstance(b.get("modes"), dict):
+                    d["modes"] = {k: bool(b["modes"].get(k)) for k in ("dmr", "ysf", "nxdn")}
+                y = b.get("ysf")
+                if isinstance(y, dict):
+                    yy = d.setdefault("ysf", {})
+                    if "startup" in y: yy["startup"] = re.sub(r"[^\w \-.#]", "", str(y["startup"]))[:40].strip()
+                    if str(y.get("inactivity_min", "")).strip(): yy["inactivity_min"] = max(0, min(600, int(y["inactivity_min"])))
+                    for k in ("revert", "wiresx_passthrough"):
+                        if k in y: yy[k] = bool(y[k])
+                n = b.get("nxdn")
+                if isinstance(n, dict):
+                    nn = d.setdefault("nxdn", {})
+                    if "id" in n: nn["id"] = re.sub(r"\D", "", str(n["id"]))[:5]
+                    if str(n.get("ran", "")).strip():
+                        v = int(n["ran"])
+                        if not 0 <= v <= 63: raise ValueError("RAN: 0-63")
+                        nn["ran"] = v
+                    if "static" in n: nn["static"] = ",".join(x for x in re.split(r"[ ,;]+", str(n["static"])) if x.isdigit())[:80]
                 nw = b.get("network") or {}
                 for k in ("name", "host"):
                     if k in nw: d["network"][k] = str(nw[k]).strip()[:80]

@@ -1,0 +1,10 @@
+[Unit]
+Description=EA Station Multi - listas de reflectores cada día
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1d
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

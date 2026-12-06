@@ -1,14 +1,14 @@
 # EA Station Multi · TETRA + DMR para Raspberry Pi
 
-Variante de **EA Station** que además de BTS TETRA hace **DMR con el mismo SXceiver**. Tiene tres modos, que se eligen en el panel (**Modo y DMR**):
+Variante de **EA Station** que además de BTS TETRA hace **DMR, YSF/C4FM y NXDN con el mismo SXceiver**, como Pi-Star. Tiene tres modos, que se eligen en el panel (**Modo y DMR**):
 
 | Modo | Qué hace | Raspberry |
 |---|---|---|
 | **TETRA** | BTS TETRA, igual que EA Station | 3B+, 4, 5 |
-| **DMR** | Hotspot (simplex) o repetidor (dúplex) DMR con MMDVM-IQ + MMDVM-Host + DMRGateway. La BTS TETRA se para | 3B+, 4, 5 |
-| **TETRA + DMR** | Los dos a la vez: `ea-sdrhub` abre el SXceiver y reparte su banda de 600 kHz entre la BTS TETRA y un canal DMR | **solo 4 y 5** |
+| **DMR · YSF · NXDN** | Hotspot (simplex) o repetidor (dúplex) MMDVM: cambia solo al modo de quien habla. MMDVM-IQ + MMDVM-Host + DMRGateway / YSFGateway / NXDNGateway. La BTS TETRA se para | 3B+, 4, 5 |
+| **TETRA + DMR · YSF · NXDN** | A la vez: `ea-sdrhub` abre el SXceiver y reparte su banda de 600 kHz entre la BTS TETRA y un canal MMDVM (con los modos activos) | **solo 4 y 5** |
 
-Como motor TETRA usa `bluestation-bs` de **Bost FlowStation** (EA4HBL, fork de FlowStation de YO6RZV sobre tetra-bluestation, licencia Apache 2.0). La parte DMR usa **MMDVM-IQ, MMDVM-Host y DMRGateway** de Jonathan Naylor G4KLX (GPL v2), que se descargan y compilan en la Raspberry al pulsar «Instalar DMR».
+Como motor TETRA usa `bluestation-bs` de **Bost FlowStation** (EA4HBL, fork de FlowStation de YO6RZV sobre tetra-bluestation, licencia Apache 2.0). La parte MMDVM usa **MMDVM-IQ, MMDVM-Host, DMRGateway, YSFGateway y NXDNGateway** de Jonathan Naylor G4KLX (GPL v2), que se descargan y compilan en la Raspberry al pulsar «Instalar DMR».
 
 ```
  modo TETRA + DMR
@@ -30,7 +30,10 @@ En el panel: **Modo y DMR → Instalar DMR** (5-20 minutos, hace falta internet)
 ```
 sudo bash /opt/eastation-src/tools/install-dmr.sh /opt/eastation-src
 ```
-Instala mosquitto, compila MMDVM-IQ, MMDVM-Host, DMRGateway y `ea-sdrhub` + módulo `eahub`, y deja los servicios `eastation-sdrhub`, `eastation-mmdvmiq`, `eastation-mmdvmhost` y `eastation-dmrgw` (los arranca el panel según el modo). La actividad DMR llega al panel por MQTT (`eastation-host/json`) y sale en Inicio y en Last Heard con la etiqueta **DMR**.
+Instala mosquitto, compila MMDVM-IQ, MMDVM-Host, DMRGateway, YSFGateway, NXDNGateway y `ea-sdrhub` + módulo `eahub`, descarga las listas de reflectores YSF/FCS y NXDN (se actualizan cada día) y deja los servicios `eastation-sdrhub`, `eastation-mmdvmiq`, `eastation-mmdvmhost`, `eastation-dmrgw`, `eastation-ysfgw` y `eastation-nxdngw` (los arranca el panel según el modo y los modos activos). La actividad llega al panel por MQTT (`eastation-host/json`) y sale en Inicio y en Last Heard con su etiqueta **DMR**, **YSF** o **NXDN**.
+
+### Modos MMDVM
+En **Modo y DMR** se activan DMR, YSF/C4FM y NXDN (uno, dos o los tres). Comparten frecuencia y MMDVM-Host cambia solo al modo de quien habla, como Pi-Star. YSF: reflector o sala FCS de arranque, desconexión por inactividad y vuelta al de arranque. NXDN: tu NXDN ID (no es el de DMR), RAN y TG fijos. P25, D-Star y POCSAG no están activados aún.
 
 ---
 

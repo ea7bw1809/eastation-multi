@@ -1,6 +1,6 @@
 #!/bin/bash
 # EA Station Multi - instala la parte DMR en la Raspberry:
-#   * MMDVM-IQ, MMDVM-Host y DMRGateway (de github.com/g4klx, compilados aquí)
+#   * MMDVM-IQ, MMDVM-Host, DMRGateway, YSFGateway y NXDNGateway (de github.com/g4klx, compilados aquí)
 #   * ea-sdrhub y el módulo SoapySDR "eahub" (TETRA + DMR a la vez con un solo SXceiver)
 #   * mosquitto (MMDVM-Host y compañía publican su actividad por MQTT)
 #   * los servicios systemd (se dejan parados: los arranca el panel al elegir el modo)
@@ -41,6 +41,35 @@ build_g4klx MMDVMHost MMDVM-Host
 build_g4klx DMRGateway DMRGateway
 install -m 644 "$BUILD/MMDVMHost/RSSI.dat" "$DEST/RSSI.dat" 2>/dev/null || touch "$DEST/RSSI.dat"
 
+build_sub() {   # repo subcarpeta binario
+  local repo="$1" sub="$2" bin="$3"
+  echo "== $bin"
+  [ -d "$BUILD/$repo" ] || git clone -q --depth 1 "$G4KLX/$repo.git" "$BUILD/$repo"
+  (cd "$BUILD/$repo/$sub" && make -s -j"$JOBS" >/dev/null)
+  install -m 755 "$BUILD/$repo/$sub/$bin" "$DEST/bin/$bin"
+  (cd "$BUILD/$repo" && git rev-parse --short HEAD) > "$DEST/$bin.commit"
+  echo "   $bin instalado ($(cat "$DEST/$bin.commit"))"
+}
+rm -rf "$BUILD/YSFClients" "$BUILD/NXDNClients"
+build_sub YSFClients YSFGateway YSFGateway
+build_sub NXDNClients NXDNGateway NXDNGateway
+install -m 644 "$BUILD/YSFClients/YSFGateway/FCSRooms.txt" "$DEST/FCSRooms.txt"
+[ -s /var/lib/eastation/NXDN.csv ] || install -m 644 "$BUILD/NXDNClients/NXDNGateway/NXDN.csv" /var/lib/eastation/NXDN.csv 2>/dev/null || true
+touch "$DEST/NXDNHosts-local.txt"
+
+echo "== Listas de reflectores (YSF y NXDN)"
+cat > "$DEST/update-hosts.sh" <<'EOS'
+#!/bin/sh
+# Actualiza las listas de reflectores YSF/FCS y NXDN (lo lanza un temporizador cada día)
+D=/opt/eastation/dmr
+for f in YSFHosts.json NXDNHosts.json; do
+  curl -fsSL -A "EA Station Multi" -o "$D/$f.tmp" "https://hostfiles.refcheck.radio/$f" && mv "$D/$f.tmp" "$D/$f"
+done
+rm -f "$D"/*.tmp
+EOS
+chmod 755 "$DEST/update-hosts.sh"
+"$DEST/update-hosts.sh" || echo "   AVISO: no se pudieron descargar las listas; se reintentará cada día"
+
 echo "== ea-sdrhub y módulo SoapySDR eahub"
 rm -rf "$BUILD/hub" && mkdir -p "$BUILD/hub"
 # instalar el módulo junto al del SXceiver, que es donde SoapySDR ya busca
@@ -63,9 +92,12 @@ fi
 echo "== Servicios"
 mkdir -p /etc/eastation/dmr /var/lib/eastation /run/eastation
 touch /var/lib/eastation/DMRIds.dat /var/lib/eastation/NXDN.csv
-for u in eastation-sdrhub eastation-mmdvmiq eastation-mmdvmhost eastation-dmrgw; do
+for u in eastation-sdrhub eastation-mmdvmiq eastation-mmdvmhost eastation-dmrgw eastation-ysfgw eastation-nxdngw; do
   install -m 644 "$SRC/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
+install -m 644 "$SRC/systemd/eastation-mmdvm-hosts.service" /etc/systemd/system/
+install -m 644 "$SRC/systemd/eastation-mmdvm-hosts.timer" /etc/systemd/system/
 systemctl daemon-reload
+systemctl enable --now eastation-mmdvm-hosts.timer >/dev/null 2>&1 || true
 echo
 echo "DMR instalado. Elige el modo en el panel: Modo y DMR."
