@@ -28,7 +28,7 @@ Como motor TETRA usa `bluestation-bs` de **Bost FlowStation** (EA4HBL, fork de F
 - El **módulo SoapySDR `eahub`** (`hub/soapy_eahub`) hace que el motor TETRA vea un SXceiver normal (`driver_key = sx`), así que el motor no se toca: solo cambia `device = "driver=eahub"` en su configuración (lo hace el panel).
 - **Frecuencias**: el centro del SXceiver es la portadora TETRA. El DMR tiene que ir a **menos de 250 kHz** de la DL (TX) y de la UL (RX) de TETRA y al menos a 25 kHz de ellas. Con un solo SXceiver la separación RX-TX del DMR queda cerca de la de TETRA, así que el DMR va siempre en **dúplex** (los walkies DMR en modo repetidor).
 - **Potencia**: el TX se reparte entre las dos señales (niveles ajustables en Avanzado). El DMR se oye algo más bajo que en modo DMR solo.
-- Probado con un SDR simulado (`hub/test`): la señal TETRA llega al TX sin huecos y con la fase continua, y el canal DMR se recibe con más de 50 dB de relación señal/ruido aunque TETRA esté 20 dB más fuerte a 125 kHz.
+- Probado con un SDR simulado (`hub/test`): la señal TETRA llega al TX sin huecos y con la fase continua; el canal DMR se recibe con más de 50 dB de relación señal/ruido aunque TETRA esté 20 dB más fuerte a 125 kHz, y con dos canales a la vez cada uno recibe y transmite lo suyo (más de 60 dB, desviación correcta).
 - El autor de MMDVM-IQ avisa de que el SXceiver tiene problemas con la **Pi 5**; la referencia es la **Pi 4**.
 
 ### Instalar la parte DMR
@@ -36,10 +36,13 @@ En el panel: **Modo y DMR → Instalar DMR** (5-20 minutos, hace falta internet)
 ```
 sudo bash /opt/eastation-src/tools/install-dmr.sh /opt/eastation-src
 ```
-Instala mosquitto, compila MMDVM-IQ, MMDVM-Host, DMRGateway, YSFGateway, NXDNGateway y `ea-sdrhub` + módulo `eahub`, descarga las listas de reflectores YSF/FCS y NXDN (se actualizan cada día) y deja los servicios `eastation-sdrhub`, `eastation-mmdvmiq`, `eastation-mmdvmhost`, `eastation-dmrgw`, `eastation-ysfgw` y `eastation-nxdngw` (los arranca el panel según el modo y los modos activos). La actividad llega al panel por MQTT (`eastation-host/json`) y sale en Inicio y en Last Heard con su etiqueta **DMR**, **YSF** o **NXDN**.
+Instala mosquitto, compila MMDVM-IQ, MMDVM-Host, DMRGateway, YSFGateway, NXDNGateway y `ea-sdrhub` + módulo `eahub`, descarga las listas de reflectores YSF/FCS y NXDN (se actualizan cada día) y deja los servicios `eastation-sdrhub`, `eastation-mmdvmiq@<canal>`, `eastation-mmdvmhost@<canal>`, `eastation-dmrgw`, `eastation-ysfgw` y `eastation-nxdngw` (los arranca el panel según el modo y los modos activos). La actividad llega al panel por MQTT (`eastation-host-<canal>/json`) y sale en Inicio y en Last Heard con su etiqueta **DMR**, **YSF** o **NXDN**.
 
 ### Modos MMDVM
-En **Modo y DMR** se activan DMR, YSF/C4FM y NXDN (uno, dos o los tres). Comparten frecuencia y MMDVM-Host cambia solo al modo de quien habla, como Pi-Star. YSF: reflector o sala FCS de arranque, desconexión por inactividad y vuelta al de arranque. NXDN: tu NXDN ID (no es el de DMR), RAN y TG fijos. P25, D-Star y POCSAG no están activados aún.
+En **Modo y DMR** se activan DMR, YSF/C4FM y NXDN (uno, dos o los tres) y se elige cómo:
+- **Un canal**: comparten frecuencia y MMDVM-Host cambia solo al modo de quien habla, como Pi-Star. Va en la Pi 3B+, también en simplex.
+- **Cada modo en su frecuencia**: un canal por modo, todos a la vez (`ea-sdrhub` saca varios canales de la banda del SXceiver, cada uno con su MMDVM-IQ y su MMDVM-Host). Siempre dúplex; los canales tienen que caber en ~500 kHz (TX entre sí y RX entre sí) y estar separados al menos 25 kHz. Con TETRA, además, a menos de 250 kHz de TETRA. La potencia de TX se reparte entre todos. Con la Pi 3B+, como mucho 2 canales y sin TETRA.
+ YSF: reflector o sala FCS de arranque, desconexión por inactividad y vuelta al de arranque. NXDN: tu NXDN ID (no es el de DMR), RAN y TG fijos. P25, D-Star y POCSAG no están activados aún.
 
 ---
 

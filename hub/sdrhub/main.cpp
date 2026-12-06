@@ -99,7 +99,13 @@ static Shm* create_shm() {
     return new (p) Shm();
 }
 
-static void write_status(const std::string& path, const Shm* shm, const DmrChannel* dmr, double fs, int64_t t_start) {
+struct Chan {
+    std::string name;
+    std::unique_ptr<DmrChannel> ch;
+};
+
+static void write_status(const std::string& path, const Shm* shm, const std::vector<Chan>& chans, double fs,
+                         int64_t t_start, bool tetra_on) {
     if (path.empty()) return;
     std::string tmp = path + ".tmp";
     FILE* f = fopen(tmp.c_str(), "w");
@@ -108,17 +114,28 @@ static void write_status(const std::string& path, const Shm* shm, const DmrChann
     const bool engine = (now - shm->engine_heartbeat_ns.load()) < 2000000000LL;
     fprintf(f,
             "{\"ok\":true,\"fs\":%.0f,\"rx_freq\":%.0f,\"tx_freq\":%.0f,\"uptime\":%lld,"
-            "\"engine_connected\":%s,\"tx_late\":%lld,\"rx_overflows\":%lld,\"dev_rx_errors\":%lld,"
+            "\"tetra\":%s,\"engine_connected\":%s,\"tx_late\":%lld,\"rx_overflows\":%lld,\"dev_rx_errors\":%lld,"
             "\"dev_tx_errors\":%lld",
-            fs, shm->rx_freq, shm->tx_freq, (long long)((now - t_start) / 1000000000LL), engine ? "true" : "false",
+            fs, shm->rx_freq, shm->tx_freq, (long long)((now - t_start) / 1000000000LL), tetra_on ? "true" : "false",
+            engine ? "true" : "false",
             (long long)shm->tx_late_samples.load(), (long long)shm->rx_overflows.load(),
             (long long)shm->dev_rx_errors.load(), (long long)shm->dev_tx_errors.load());
-    if (dmr)
-        fprintf(f, ",\"dmr\":{\"modem\":%s,\"tx\":%s,\"rssi\":%d,\"packets\":%ld,\"control_delay\":%d}",
-                dmr->modem_seen() ? "true" : "false", dmr->tx_active() ? "true" : "false", dmr->rssi(),
-                dmr->packets(), dmr->control_delay());
-    else
+    fprintf(f, ",\"channels\":[");
+    for (size_t i = 0; i < chans.size(); i++) {
+        const DmrChannel* d = chans[i].ch.get();
+        fprintf(f, "%s{\"name\":\"%s\",\"modem\":%s,\"tx\":%s,\"rssi\":%d,\"packets\":%ld,\"control_delay\":%d}",
+                i ? "," : "", chans[i].name.c_str(), d->modem_seen() ? "true" : "false", d->tx_active() ? "true" : "false",
+                d->rssi(), d->packets(), d->control_delay());
+    }
+    fprintf(f, "]");
+    // compatibilidad: el primer canal también como "dmr"
+    if (!chans.empty()) {
+        const DmrChannel* d = chans[0].ch.get();
+        fprintf(f, ",\"dmr\":{\"modem\":%s,\"tx\":%s,\"rssi\":%d}", d->modem_seen() ? "true" : "false",
+                d->tx_active() ? "true" : "false", d->rssi());
+    } else {
         fprintf(f, ",\"dmr\":null");
+    }
     fprintf(f, "}\n");
     fclose(f);
     rename(tmp.c_str(), path.c_str());
@@ -144,7 +161,6 @@ int main(int argc, char** argv) {
     const int lead_blocks = int(ini.i("sdr.tx_lead_blocks", 4));
     const float tetra_level = float(ini.d("tetra.level", 1.0));
     const bool tetra_on = ini.i("tetra.enabled", 1) != 0;
-    const bool dmr_on = ini.i("dmr.enabled", 0) != 0;
     const std::string status_path = ini.s("hub.status", "/run/eastation/sdrhub.json");
 
     if (rx_freq <= 0 || tx_freq <= 0) {
@@ -216,32 +232,45 @@ int main(int argc, char** argv) {
     dev->activateStream(rxs);
     dev->activateStream(txs);
 
-    // ------------------------------------------------ canal DMR
-    std::unique_ptr<DmrChannel> dmr;
-    if (dmr_on) {
+    // ------------------------------------------------ canales MMDVM
+    // [chan1] .. [chan7]; por compatibilidad también vale una sección [dmr]
+    std::vector<Chan> chans;
+    std::vector<std::string> secs;
+    for (int i = 1; i <= 7; i++) secs.push_back("chan" + std::to_string(i));
+    secs.push_back("dmr");
+    for (const auto& sec : secs) {
+        if (ini.i(sec + ".enabled", 0) == 0) continue;
         DmrChannel::Cfg dc;
         dc.fs = shm->fs;
-        dc.rx_offset = ini.d("dmr.rx_freq", 0) - rx_freq;
-        dc.tx_offset = ini.d("dmr.tx_freq", 0) - tx_freq;
-        dc.level = float(ini.d("dmr.level", 0.30));
-        dc.control_delay = int(ini.i("dmr.control_delay", -1));
+        dc.rx_offset = ini.d(sec + ".rx_freq", 0) - rx_freq;
+        dc.tx_offset = ini.d(sec + ".tx_freq", 0) - tx_freq;
+        dc.level = float(ini.d(sec + ".level", 0.30));
+        dc.control_delay = int(ini.i(sec + ".control_delay", -1));
         dc.tx_lead = int(block) * lead_blocks;
-        dc.modem_port = int(ini.i("dmr.modem_port", 48100));
-        dc.local_port = int(ini.i("dmr.local_port", 48200));
+        dc.modem_port = int(ini.i(sec + ".modem_port", 48100));
+        dc.local_port = int(ini.i(sec + ".local_port", 48200));
         const double lim = shm->fs * 0.42;
         if (std::fabs(dc.rx_offset) > lim || std::fabs(dc.tx_offset) > lim) {
             fprintf(stderr,
-                    "ea-sdrhub: la frecuencia DMR queda fuera de la banda del SXceiver (máx. ±%.0f kHz del centro)\n",
-                    lim / 1000);
+                    "ea-sdrhub: el canal %s queda fuera de la banda del SXceiver (máx. ±%.0f kHz del centro)\n",
+                    sec.c_str(), lim / 1000);
             return 2;
         }
-        dmr.reset(new DmrChannel(dc));
-        fprintf(stderr, "ea-sdrhub: DMR RX %+.1f kHz, TX %+.1f kHz del centro; retardo de marcas %d\n",
-                dc.rx_offset / 1000, dc.tx_offset / 1000, dmr->control_delay());
+        Chan c;
+        c.name = ini.s(sec + ".name", sec);
+        c.ch.reset(new DmrChannel(dc));
+        fprintf(stderr, "ea-sdrhub: canal %s: RX %+.1f kHz, TX %+.1f kHz del centro, puertos %d/%d, retardo de marcas %d\n",
+                c.name.c_str(), dc.rx_offset / 1000, dc.tx_offset / 1000, dc.local_port, dc.modem_port,
+                c.ch->control_delay());
+        chans.push_back(std::move(c));
+    }
+    if (!tetra_on && chans.empty()) {
+        fprintf(stderr, "ea-sdrhub: no hay nada que hacer (ni TETRA ni canales)\n");
+        return 2;
     }
 
-    fprintf(stderr, "ea-sdrhub: en marcha. %.0f S/s, RX %.0f Hz, TX %.0f Hz, bloque %zu, TETRA %s, DMR %s\n", shm->fs,
-            rx_freq, tx_freq, block, tetra_on ? "sí" : "no", dmr_on ? "sí" : "no");
+    fprintf(stderr, "ea-sdrhub: en marcha. %.0f S/s, RX %.0f Hz, TX %.0f Hz, bloque %zu, TETRA %s, %zu canal(es) MMDVM\n",
+            shm->fs, rx_freq, tx_freq, block, tetra_on ? "sí" : "no", chans.size());
 
     std::vector<cf> rxbuf(block), txbuf(block);
     const int64_t lead = int64_t(block) * lead_blocks;
@@ -309,7 +338,7 @@ int main(int argc, char** argv) {
         rx_count = pos + n;
         shm->rx_count.store(rx_count, std::memory_order_release);
 
-        if (dmr) dmr->rx_block(rxbuf.data(), size_t(n));
+        for (auto& c : chans) c.ch->rx_block(rxbuf.data(), size_t(n));
 
         // TX: siempre "lead" muestras por delante de lo recibido
         if (tx_commit < rx_count) {
@@ -324,7 +353,7 @@ int main(int argc, char** argv) {
                 txbuf[k] = tetra_on ? slot * tetra_level : cf(0, 0);
                 slot = cf(0, 0);
             }
-            if (dmr) dmr->tx_block(txbuf.data(), block);
+            for (auto& c : chans) c.ch->tx_block(txbuf.data(), block);
             // que la suma no sature el DAC
             for (auto& v : txbuf) {
                 float m = std::abs(v);
@@ -350,7 +379,7 @@ int main(int argc, char** argv) {
         const int64_t now = now_ns();
         if (now >= next_status) {
             next_status = now + 1000000000LL;
-            write_status(status_path, shm, dmr.get(), shm->fs, t_start);
+            write_status(status_path, shm, chans, shm->fs, t_start, tetra_on);
         }
     }
 

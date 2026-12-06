@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -886,6 +886,11 @@ DEFAULT_CFG = {
             "rx_offset": 0, "tx_offset": 0,
             # modos de MMDVM-Host (cambia solo al modo de quien habla, como Pi-Star)
             "modes": {"dmr": True, "ysf": False, "nxdn": False},
+            # single: un canal para todos los modos (cambia solo); multi: cada modo en su frecuencia, a la vez
+            "layout": "single",
+            "chan_freqs": {"dmr": {"tx_freq_hz": 438200000, "rx_freq_hz": 430600000},
+                           "ysf": {"tx_freq_hz": 438300000, "rx_freq_hz": 430700000},
+                           "nxdn": {"tx_freq_hz": 438400000, "rx_freq_hz": 430800000}},
             "ysf": {"startup": "", "inactivity_min": 10, "revert": False, "wiresx_passthrough": False},
             "nxdn": {"id": "", "ran": 1, "static": "", "startup": ""},
             # solo TETRA + DMR: nivel de cada señal en el TX compartido, retardo de marcas y adelanto del hub
@@ -1842,9 +1847,9 @@ SDSCMD = None
 #   both  : ea-sdrhub abre el SXceiver y lo reparte: TETRA (motor con driver=eahub) + un canal DMR
 DMR_DIR = ETC + "/dmr"
 DMR_BIN = "/opt/eastation/dmr/bin"
-DMR_UNITS = {"hub": "eastation-sdrhub.service", "iq": "eastation-mmdvmiq.service",
-             "host": "eastation-mmdvmhost.service", "gw": "eastation-dmrgw.service",
+DMR_UNITS = {"hub": "eastation-sdrhub.service", "gw": "eastation-dmrgw.service",
              "ysf": "eastation-ysfgw.service", "nxdn": "eastation-nxdngw.service"}
+# MMDVM-IQ y MMDVM-Host van por canal: eastation-mmdvmiq@<canal>, eastation-mmdvmhost@<canal>
 GW_OF = {"gw": "dmr", "ysf": "ysf", "nxdn": "nxdn"}   # pasarela -> modo que la necesita
 
 def mm_modes(c):
@@ -1880,12 +1885,53 @@ def radio_mode(c):
     m = (c.get("radio") or {}).get("mode", "tetra")
     return m if m in MODES else "tetra"
 
+INST_NAMES = ("main", "dmr", "ysf", "nxdn")
+MODE_LABEL = {"dmr": "DMR", "ysf": "YSF", "nxdn": "NXDN"}
+
+def mm_layout(c):
+    return "multi" if (c["dmr"].get("layout") == "multi") else "single"
+
+def mm_instances(c, mode=None):
+    """Canales MMDVM que hay que montar. Un canal = un MMDVM-IQ + un MMDVM-Host.
+    single: un canal con todos los modos activos (cambia solo, como Pi-Star).
+    multi:  un canal por modo activo, cada uno en su frecuencia, todos a la vez."""
+    mode = mode or radio_mode(c); d = c["dmr"]; mm = mm_modes(c)
+    if mode == "tetra" or not any(mm.values()): return []
+    if mm_layout(c) == "single":
+        tx = int(d.get("tx_freq_hz") or 0); rx = int(d.get("rx_freq_hz") or 0)
+        duplex = True if mode == "both" else bool(d.get("duplex"))
+        return [{"name": "main", "modes": mm, "tx": tx, "rx": rx if duplex else tx, "duplex": duplex}]
+    cf = d.get("chan_freqs") or {}; out = []
+    for k in ("dmr", "ysf", "nxdn"):
+        if not mm[k]: continue
+        f = cf.get(k) or {}
+        out.append({"name": k, "modes": {x: x == k for x in ("dmr", "ysf", "nxdn")},
+                    "tx": int(f.get("tx_freq_hz") or 0), "rx": int(f.get("rx_freq_hz") or 0), "duplex": True})
+    return out
+
+def uses_hub(c, mode=None):
+    mode = mode or radio_mode(c)
+    return mode == "both" or (mode == "dmr" and mm_layout(c) == "multi")
+
+def hub_centers(c, mode, insts):
+    """Centro RX/TX del SXceiver en el hub. Con TETRA: las frecuencias TETRA. Sin TETRA: en medio de los
+    canales, sin dejar ninguno encima del centro (ahí está la fuga del oscilador)."""
+    if mode == "both":
+        dl = int(c["rf"]["dl_freq_hz"]); return dl + int(c["rf"]["duplex_hz"]), dl
+    def pick(fs):
+        lo, hi = min(fs), max(fs); mid = (lo + hi) // 2
+        for sh in [0] + [k * s for k in range(4, 41) for s in (1, -1)]:   # probar desplazamientos de 5 kHz
+            cen = int(round((mid + sh * 5000) / 1000.0)) * 1000
+            if all(abs(f - cen) <= HUB_BAND and abs(f - cen) >= 20_000 for f in fs): return cen
+        return int(round(mid / 1000.0)) * 1000
+    return pick([i["rx"] for i in insts]), pick([i["tx"] for i in insts])
+
 def dmr_errors(c, mode=None):
-    """Comprueba los ajustes DMR para el modo pedido. Devuelve una lista de errores."""
+    """Comprueba los ajustes de los modos MMDVM para el modo de radio pedido. Devuelve una lista de errores."""
     mode = mode or radio_mode(c); d = c["dmr"]; e = []
     if mode == "tetra": return e
     mm = mm_modes(c)
-    if not any(mm.values()): e.append("Activa al menos un modo (DMR, YSF o NXDN)")
+    if not any(mm.values()): e.append("Activa al menos un modo (DMR, YSF o NXDN)"); return e
     did = str(d.get("dmr_id") or "").strip()
     if not re.fullmatch(r"\d{6,7}", did): e.append("DMR ID: pon tu DMR ID de 7 cifras (lo usan también YSF y las redes)")
     if mm["nxdn"]:
@@ -1894,21 +1940,37 @@ def dmr_errors(c, mode=None):
     suf = str(d.get("suffix") or "").strip()
     if suf and not re.fullmatch(r"\d{2}", suf): e.append("Sufijo: 2 cifras (01-99) o vacío")
     if not re.fullmatch(r"[A-Z0-9]{3,8}", str(d.get("callsign") or c["station"]["callsign"]).upper()):
-        e.append("Indicativo DMR no válido")
-    tx, rx = int(d.get("tx_freq_hz") or 0), int(d.get("rx_freq_hz") or 0)
-    for nm, f in (("TX", tx), ("RX", rx)):
-        if not 400_000_000 <= f <= 480_000_000: e.append(f"Frecuencia DMR {nm} fuera de 400-480 MHz")
+        e.append("Indicativo no válido")
     if not 0 <= int(d.get("colour_code", 1)) <= 15: e.append("Código de color DMR: 0-15")
     if mm["dmr"] and not str(d["network"].get("host") or "").strip(): e.append("Servidor DMR (máster): falta la dirección")
+    insts = mm_instances(c, mode); multi = mm_layout(c) == "multi"
+    for i in insts:
+        nm = "" if i["name"] == "main" else MODE_LABEL[i["name"]] + " "
+        for lbl, f in (("TX", i["tx"]), ("RX", i["rx"])):
+            if not 400_000_000 <= f <= 480_000_000: e.append(f"Frecuencia {nm}{lbl} fuera de 400-480 MHz")
+    if e: return e
+    hub = uses_hub(c, mode)
+    ok, model = can_simultaneous()
     if mode == "both":
-        ok, model = can_simultaneous()
-        if not ok: e.append(f"TETRA + DMR a la vez necesita una Raspberry Pi 4 o 5 (esta es: {model or 'desconocida'})")
-        dl = int(c["rf"]["dl_freq_hz"]); ul = dl + int(c["rf"]["duplex_hz"])
-        if abs(tx - dl) > HUB_BAND: e.append(f"DMR TX tiene que estar a menos de {HUB_BAND/1000:.0f} kHz de la DL de TETRA ({dl/1e6:.4f} MHz)")
-        if abs(rx - ul) > HUB_BAND: e.append(f"DMR RX tiene que estar a menos de {HUB_BAND/1000:.0f} kHz de la UL de TETRA ({ul/1e6:.4f} MHz)")
-        if abs(tx - dl) < 25_000 or abs(rx - ul) < 25_000: e.append("DMR y TETRA tienen que estar separados al menos 25 kHz")
-        if (c.get("multicell") or {}).get("enabled"): e.append("Con TETRA + DMR no se pueden usar varias celdas")
-        if not c["rf"].get("enabled"): e.append("Activa la radio TETRA (pestaña Radio) para el modo TETRA + DMR")
+        if not ok: e.append(f"TETRA + MMDVM a la vez necesita una Raspberry Pi 4 o 5 (esta es: {model or 'desconocida'})")
+        if (c.get("multicell") or {}).get("enabled"): e.append("Con TETRA + MMDVM no se pueden usar varias celdas")
+        if not c["rf"].get("enabled"): e.append("Activa la radio TETRA (pestaña Radio) para el modo TETRA + MMDVM")
+    elif multi and not ok and len(insts) > 2:
+        e.append(f"Más de 2 canales a la vez necesita una Raspberry Pi 4 o 5 (esta es: {model or 'desconocida'})")
+    if hub:
+        crx, ctx = hub_centers(c, mode, insts)
+        for i in insts:
+            nm = "MMDVM" if i["name"] == "main" else MODE_LABEL[i["name"]]
+            if abs(i["tx"] - ctx) > HUB_BAND or abs(i["rx"] - crx) > HUB_BAND:
+                e.append(f"{nm}: las frecuencias no caben en la banda del SXceiver (TX a menos de {HUB_BAND/1000:.0f} kHz de "
+                         f"{ctx/1e6:.4f} MHz y RX de {crx/1e6:.4f} MHz)")
+            if mode == "both" and (abs(i["tx"] - ctx) < 25_000 or abs(i["rx"] - crx) < 25_000):
+                e.append(f"{nm} y TETRA tienen que estar separados al menos 25 kHz")
+        for a_ in range(len(insts)):
+            for b_ in range(a_ + 1, len(insts)):
+                A, B = insts[a_], insts[b_]
+                if abs(A["tx"] - B["tx"]) < 25_000 or abs(A["rx"] - B["rx"]) < 25_000:
+                    e.append(f"{MODE_LABEL.get(A['name'], 'MMDVM')} y {MODE_LABEL.get(B['name'], 'MMDVM')} tienen que estar separados al menos 25 kHz")
     return e
 
 def _ini(sections):
@@ -1921,64 +1983,68 @@ def _ini(sections):
     return "\n".join(out) + "\n"
 
 def dmr_files(c, mode):
-    """Contenido de los ficheros de configuración de MMDVM-IQ, MMDVM-Host, DMRGateway y ea-sdrhub."""
+    """Ficheros de configuración: por canal MMDVM-IQ y MMDVM-Host; las pasarelas (una por modo) y ea-sdrhub."""
     d = c["dmr"]; st = c["station"]; nw = d["network"]; mm = mm_modes(c); nx = d.get("nxdn") or {}
     did = str(d.get("dmr_id") or "0").strip(); suf = str(d.get("suffix") or "").strip()
     rpt_id = did + suf if suf else did
     cs = str(d.get("callsign") or st["callsign"]).upper()
-    tx, rx = int(d["tx_freq_hz"]), int(d["rx_freq_hz"])
-    duplex = True if mode == "both" else bool(d.get("duplex"))
-    if not duplex: rx = tx
-    files = {}
-    files["mmdvm-iq.ini"] = _ini([
-        ("General", [("Daemon", 0)]),
-        ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]),
-        ("MQTT", [("Host", "127.0.0.1"), ("Port", 1883), ("Auth", 0), ("Keepalive", 60), ("Name", "eastation-iq")]),
-        ("Host", [("HostAddress", "127.0.0.1"), ("HostPort", 3335), ("LocalAddress", "127.0.0.1"), ("LocalPort", 3334), ("Trace", 0)]),
-        ("Modem", [("Driver", "Multi" if mode == "both" else "Soapy"), ("Trace", 0)]),
-        ("Soapy", [("Type", "sx"), ("RxGain", int(d.get("rx_gain", 50))), ("TxGain", int(d.get("tx_gain", 30)))]),
-        ("Multi", [("ModemAddress", "127.0.0.1"), ("ModemPort", 48200), ("LocalAddress", "127.0.0.1"), ("LocalPort", 48100)]),
-    ])
-    files["mmdvm-host.ini"] = _ini([
-        ("General", [("Callsign", cs), ("Id", rpt_id), ("Timeout", 180), ("Duplex", duplex), ("RFModeHang", 10),
-                     ("NetModeHang", 3), ("Daemon", 0)]),
-        ("Log", [("MQTTLevel", 1), ("DisplayLevel", 1)]),
-        ("MQTT", [("Host", "127.0.0.1"), ("Port", 1883), ("Auth", 0), ("Keepalive", 60), ("Name", "eastation-host")]),
-        ("CW Id", [("Enable", bool(d.get("cw_id"))), ("Time", 10)]),
-        ("DMR Id Lookup", [("File", "/var/lib/eastation/DMRIds.dat"), ("Time", 24)]),
-        ("NXDN Id Lookup", [("File", "/var/lib/eastation/NXDN.csv"), ("Time", 24)]),
-        ("Modem", [("Protocol", "udp"), ("ModemAddress", "127.0.0.1"), ("ModemPort", 3334), ("LocalAddress", "127.0.0.1"),
-                   ("LocalPort", 3335), ("RXFrequency", rx), ("TXFrequency", tx), ("TXInvert", bool(d.get("tx_invert", True))),
-                   ("RXInvert", bool(d.get("rx_invert", False))), ("PTTInvert", 0), ("TXDelay", 100),
-                   ("RXOffset", int(d.get("rx_offset", 0))), ("TXOffset", int(d.get("tx_offset", 0))), ("DMRDelay", 0),
-                   ("RXLevel", int(d.get("rx_level", 50))), ("TXLevel", int(d.get("tx_level", 50))), ("RXDCOffset", 0),
-                   ("TXDCOffset", 0), ("RFLevel", 100), ("RSSIMappingFile", "/opt/eastation/dmr/RSSI.dat"),
-                   ("UseCOSAsLockout", 0), ("Trace", 0), ("Debug", 0)]),
-        ("Transparent Data", [("Enable", 0)]),
-        ("D-Star", [("Enable", 0)]),
-        ("DMR", [("Enable", mm["dmr"]), ("Beacons", 0), ("ColorCode", int(d.get("colour_code", 1))), ("SelfOnly", 0),
-                 ("EmbeddedLCOnly", 0), ("DumpTAData", 1), ("TalkerAlias", 0), ("CallHang", 3), ("TXHang", 4), ("Protect", 0)]),
-        ("DMR Trunking", [("Enable", 0)]),
-        ("System Fusion", [("Enable", mm["ysf"]), ("LowDeviation", 0), ("SelfOnly", 0), ("TXHang", 4), ("RemoteGateway", 0)]),
-        ("P25", [("Enable", 0)]),
-        ("NXDN", [("Enable", mm["nxdn"]), ("Id", int(nx.get("id") or 0)), ("RAN", int(nx.get("ran") or 1)), ("SelfOnly", 0),
-                  ("RemoteGateway", 0), ("TXHang", 5)]),
-        ("POCSAG", [("Enable", 0)]), ("FM", [("Enable", 0)]),
-        ("D-Star Network", [("Enable", 0)]),
-        ("DMR Network", [("Enable", mm["dmr"]), ("LocalAddress", "127.0.0.1"), ("LocalPort", 62032), ("GatewayAddress", "127.0.0.1"),
-                         ("GatewayPort", 62031), ("Jitter", 360), ("Slot1", bool(d.get("slot1", True)) if duplex else False),
-                         ("Slot2", bool(d.get("slot2", True))), ("Debug", 0)]),
-        ("System Fusion Network", [("Enable", mm["ysf"]), ("LocalAddress", "127.0.0.1"), ("LocalPort", 3200),
-                                   ("GatewayAddress", "127.0.0.1"), ("GatewayPort", 4200), ("Debug", 0)]),
-        ("P25 Network", [("Enable", 0)]),
-        ("NXDN Network", [("Enable", mm["nxdn"]), ("Protocol", "Icom"), ("LocalAddress", "127.0.0.1"), ("LocalPort", 14021),
-                          ("GatewayAddress", "127.0.0.1"), ("GatewayPort", 14020), ("Jitter", 320), ("Debug", 0)]),
-        ("POCSAG Network", [("Enable", 0)]), ("FM Network", [("Enable", 0)]),
-    ])
-    info = [("RXFrequency", rx), ("TXFrequency", tx), ("Power", 1), ("Latitude", float(st.get("lat") or 0)),
-            ("Longitude", float(st.get("lon") or 0)), ("Height", 0), ("Name", (st.get("location") or "")[:20] or "EA Station"),
-            ("Description", "EA Station Multi")]
-    if mm["ysf"]:
+    insts = mm_instances(c, mode); hub = uses_hub(c, mode)
+    files = {}; carrier = {}
+    for idx, i in enumerate(insts):
+        n = i["name"]; m = i["modes"]; tx, rx, duplex = i["tx"], i["rx"], i["duplex"]
+        for k in m:
+            if m[k]: carrier[k] = i
+        iq_port, host_port = 3334 + 10 * idx, 3335 + 10 * idx
+        files[f"mmdvm-iq-{n}.ini"] = _ini([
+            ("General", [("Daemon", 0)]),
+            ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]),
+            ("MQTT", [("Host", "127.0.0.1"), ("Port", 1883), ("Auth", 0), ("Keepalive", 60), ("Name", f"eastation-iq-{n}")]),
+            ("Host", [("HostAddress", "127.0.0.1"), ("HostPort", host_port), ("LocalAddress", "127.0.0.1"), ("LocalPort", iq_port), ("Trace", 0)]),
+            ("Modem", [("Driver", "Multi" if hub else "Soapy"), ("Trace", 0)]),
+            ("Soapy", [("Type", "sx"), ("RxGain", int(d.get("rx_gain", 50))), ("TxGain", int(d.get("tx_gain", 30)))]),
+            ("Multi", [("ModemAddress", "127.0.0.1"), ("ModemPort", 48200 + idx), ("LocalAddress", "127.0.0.1"), ("LocalPort", 48100 + idx)]),
+        ])
+        files[f"mmdvm-host-{n}.ini"] = _ini([
+            ("General", [("Callsign", cs), ("Id", rpt_id), ("Timeout", 180), ("Duplex", duplex), ("RFModeHang", 10),
+                         ("NetModeHang", 3), ("Daemon", 0)]),
+            ("Log", [("MQTTLevel", 1), ("DisplayLevel", 1)]),
+            ("MQTT", [("Host", "127.0.0.1"), ("Port", 1883), ("Auth", 0), ("Keepalive", 60), ("Name", f"eastation-host-{n}")]),
+            ("CW Id", [("Enable", bool(d.get("cw_id"))), ("Time", 10)]),
+            ("DMR Id Lookup", [("File", "/var/lib/eastation/DMRIds.dat"), ("Time", 24)]),
+            ("NXDN Id Lookup", [("File", "/var/lib/eastation/NXDN.csv"), ("Time", 24)]),
+            ("Modem", [("Protocol", "udp"), ("ModemAddress", "127.0.0.1"), ("ModemPort", iq_port), ("LocalAddress", "127.0.0.1"),
+                       ("LocalPort", host_port), ("RXFrequency", rx), ("TXFrequency", tx), ("TXInvert", bool(d.get("tx_invert", True))),
+                       ("RXInvert", bool(d.get("rx_invert", False))), ("PTTInvert", 0), ("TXDelay", 100),
+                       ("RXOffset", int(d.get("rx_offset", 0))), ("TXOffset", int(d.get("tx_offset", 0))), ("DMRDelay", 0),
+                       ("RXLevel", int(d.get("rx_level", 50))), ("TXLevel", int(d.get("tx_level", 50))), ("RXDCOffset", 0),
+                       ("TXDCOffset", 0), ("RFLevel", 100), ("RSSIMappingFile", "/opt/eastation/dmr/RSSI.dat"),
+                       ("UseCOSAsLockout", 0), ("Trace", 0), ("Debug", 0)]),
+            ("Transparent Data", [("Enable", 0)]),
+            ("D-Star", [("Enable", 0)]),
+            ("DMR", [("Enable", m["dmr"]), ("Beacons", 0), ("ColorCode", int(d.get("colour_code", 1))), ("SelfOnly", 0),
+                     ("EmbeddedLCOnly", 0), ("DumpTAData", 1), ("TalkerAlias", 0), ("CallHang", 3), ("TXHang", 4), ("Protect", 0)]),
+            ("DMR Trunking", [("Enable", 0)]),
+            ("System Fusion", [("Enable", m["ysf"]), ("LowDeviation", 0), ("SelfOnly", 0), ("TXHang", 4), ("RemoteGateway", 0)]),
+            ("P25", [("Enable", 0)]),
+            ("NXDN", [("Enable", m["nxdn"]), ("Id", int(nx.get("id") or 0)), ("RAN", int(nx.get("ran") or 1)), ("SelfOnly", 0),
+                      ("RemoteGateway", 0), ("TXHang", 5)]),
+            ("POCSAG", [("Enable", 0)]), ("FM", [("Enable", 0)]),
+            ("D-Star Network", [("Enable", 0)]),
+            ("DMR Network", [("Enable", m["dmr"]), ("LocalAddress", "127.0.0.1"), ("LocalPort", 62032), ("GatewayAddress", "127.0.0.1"),
+                             ("GatewayPort", 62031), ("Jitter", 360), ("Slot1", bool(d.get("slot1", True)) if duplex else False),
+                             ("Slot2", bool(d.get("slot2", True))), ("Debug", 0)]),
+            ("System Fusion Network", [("Enable", m["ysf"]), ("LocalAddress", "127.0.0.1"), ("LocalPort", 3200),
+                                       ("GatewayAddress", "127.0.0.1"), ("GatewayPort", 4200), ("Debug", 0)]),
+            ("P25 Network", [("Enable", 0)]),
+            ("NXDN Network", [("Enable", m["nxdn"]), ("Protocol", "Icom"), ("LocalAddress", "127.0.0.1"), ("LocalPort", 14021),
+                              ("GatewayAddress", "127.0.0.1"), ("GatewayPort", 14020), ("Jitter", 320), ("Debug", 0)]),
+            ("POCSAG Network", [("Enable", 0)]), ("FM Network", [("Enable", 0)]),
+        ])
+    def info(i):
+        return [("RXFrequency", i["rx"]), ("TXFrequency", i["tx"]), ("Power", 1), ("Latitude", float(st.get("lat") or 0)),
+                ("Longitude", float(st.get("lon") or 0)), ("Height", 0), ("Name", (st.get("location") or "")[:20] or "EA Station"),
+                ("Description", "EA Station Multi")]
+    if mm["ysf"] and "ysf" in carrier:
         y = d.get("ysf") or {}
         net = [("InactivityTimeout", int(y.get("inactivity_min") or 10)), ("Reconnect", 1), ("Revert", bool(y.get("revert"))), ("Debug", 0)]
         if str(y.get("startup") or "").strip(): net.insert(0, ("Startup", str(y["startup"]).strip()))
@@ -1986,7 +2052,7 @@ def dmr_files(c, mode):
             ("General", [("Callsign", cs), ("Suffix", "RPT"), ("Id", did), ("RptAddress", "127.0.0.1"), ("RptPort", 3200),
                          ("LocalAddress", "127.0.0.1"), ("LocalPort", 4200), ("WiresXCommandPassthrough", bool(y.get("wiresx_passthrough"))),
                          ("Debug", 0), ("Daemon", 0)]),
-            ("Info", info), ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]), ("APRS", [("Enable", 0)]),
+            ("Info", info(carrier["ysf"])), ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]), ("APRS", [("Enable", 0)]),
             ("MQTT", [("Address", "127.0.0.1"), ("Port", 1883), ("Keepalive", 60), ("Auth", 0), ("Name", "eastation-ysfgw")]),
             ("Network", net),
             ("YSF Network", [("Enable", 1), ("Port", 42000), ("Hosts", "/opt/eastation/dmr/YSFHosts.json"), ("ReloadTime", 60),
@@ -1994,7 +2060,7 @@ def dmr_files(c, mode):
             ("FCS Network", [("Enable", 1), ("Rooms", "/opt/eastation/dmr/FCSRooms.txt"), ("Port", 42001)]),
             ("GPSD", [("Enable", 0)]), ("Remote Commands", [("Enable", 0)]),
         ])
-    if mm["nxdn"]:
+    if mm["nxdn"] and "nxdn" in carrier:
         static = ",".join(x for x in re.split(r"[ ,;]+", str(nx.get("static") or "")) if x.isdigit())
         nnet = [("Port", 14050), ("HostsFile1", "/opt/eastation/dmr/NXDNHosts.json"), ("HostsFile2", "/opt/eastation/dmr/NXDNHosts-local.txt"),
                 ("ReloadTime", 60), ("ParrotAddress", "127.0.0.1"), ("ParrotPort", 42021), ("RFHangTime", 120),
@@ -2003,45 +2069,53 @@ def dmr_files(c, mode):
         files["nxdngateway.ini"] = _ini([
             ("General", [("Callsign", cs), ("Suffix", "NXDN"), ("RptProtocol", "Icom"), ("RptAddress", "127.0.0.1"),
                          ("RptPort", 14021), ("LocalPort", 14020), ("Debug", 0), ("Daemon", 0)]),
-            ("Info", info), ("Voice", [("Enabled", 0)]), ("APRS", [("Enable", 0)]),
+            ("Info", info(carrier["nxdn"])), ("Voice", [("Enabled", 0)]), ("APRS", [("Enable", 0)]),
             ("Id Lookup", [("Name", "/var/lib/eastation/NXDN.csv"), ("Time", 24)]),
             ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]),
             ("MQTT", [("Address", "127.0.0.1"), ("Port", 1883), ("Keepalive", 60), ("Auth", 0), ("Name", "eastation-nxdngw")]),
             ("Network", nnet), ("GPSD", [("Enable", 0)]), ("Remote Commands", [("Enable", 0)]),
         ])
-    files["dmrgateway.ini"] = _ini([
-        ("General", [("Id", rpt_id), ("Timeout", 10), ("RptAddress", "127.0.0.1"), ("RptPort", 62032),
-                     ("LocalAddress", "127.0.0.1"), ("LocalPort", 62031), ("RuleTrace", 0), ("Daemon", 0),
-                     ("TrunkingEnabled", 0), ("Debug", 0)]),
-        ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]),
-        ("Voice", [("Enabled", 0)]),
-        ("Info", [("Callsign", cs), ("TXFrequency", tx), ("RXFrequency", rx), ("Power", 1),
-                  ("ColorCode", int(d.get("colour_code", 1))), ("Duplex", duplex), ("Slot1", duplex), ("Slot2", 1),
-                  ("Latitude", float(st.get("lat") or 0)), ("Longitude", float(st.get("lon") or 0)), ("Height", 0),
-                  ("Location", (st.get("location") or "")[:20] or "EA Station"), ("Description", "EA Station Multi"),
-                  ("URL", "https://github.com/ea7bw1809/eastation-multi")]),
-        ("XLX Network", [("Enabled", 0)]),
-        ("DMR Network 1", [("Enabled", 1), ("Name", (nw.get("name") or "DMR")[:20]), ("Address", nw["host"].strip()),
-                           ("Port", int(nw.get("port") or 62031)), ("PassAllPC", 1), ("PassAllPC", 2), ("PassAllTG", 1),
-                           ("PassAllTG", 2), ("Password", nw.get("password") or "passw0rd"), ("Location", 1), ("Debug", 0)]),
-        ("GPSD", [("Enable", 0)]), ("APRS", [("Enable", 0)]),
-        ("MQTT", [("Address", "127.0.0.1"), ("Port", 1883), ("Keepalive", 60), ("Auth", 0), ("Name", "eastation-dmrgw")]),
-        ("Dynamic TG Control", [("Enable", 1)]),
-        ("Remote Commands", [("Enable", 0)]),
-    ])
-    if mode == "both":
-        rf = c["rf"]; dl = int(rf["dl_freq_hz"]); ul = dl + int(rf["duplex_hz"]); g = rf.get("gains") or {}
-        files["sdrhub.ini"] = _ini([
+    if mm["dmr"] and "dmr" in carrier:
+        i = carrier["dmr"]
+        files["dmrgateway.ini"] = _ini([
+            ("General", [("Id", rpt_id), ("Timeout", 10), ("RptAddress", "127.0.0.1"), ("RptPort", 62032),
+                         ("LocalAddress", "127.0.0.1"), ("LocalPort", 62031), ("RuleTrace", 0), ("Daemon", 0),
+                         ("TrunkingEnabled", 0), ("Debug", 0)]),
+            ("Log", [("DisplayLevel", 1), ("MQTTLevel", 1)]),
+            ("Voice", [("Enabled", 0)]),
+            ("Info", [("Callsign", cs), ("TXFrequency", i["tx"]), ("RXFrequency", i["rx"]), ("Power", 1),
+                      ("ColorCode", int(d.get("colour_code", 1))), ("Duplex", i["duplex"]), ("Slot1", i["duplex"]), ("Slot2", 1),
+                      ("Latitude", float(st.get("lat") or 0)), ("Longitude", float(st.get("lon") or 0)), ("Height", 0),
+                      ("Location", (st.get("location") or "")[:20] or "EA Station"), ("Description", "EA Station Multi"),
+                      ("URL", "https://github.com/ea7bw1809/eastation-multi")]),
+            ("XLX Network", [("Enabled", 0)]),
+            ("DMR Network 1", [("Enabled", 1), ("Name", (nw.get("name") or "DMR")[:20]), ("Address", nw["host"].strip()),
+                               ("Port", int(nw.get("port") or 62031)), ("PassAllPC", 1), ("PassAllPC", 2), ("PassAllTG", 1),
+                               ("PassAllTG", 2), ("Password", nw.get("password") or "passw0rd"), ("Location", 1), ("Debug", 0)]),
+            ("GPSD", [("Enable", 0)]), ("APRS", [("Enable", 0)]),
+            ("MQTT", [("Address", "127.0.0.1"), ("Port", 1883), ("Keepalive", 60), ("Auth", 0), ("Name", "eastation-dmrgw")]),
+            ("Dynamic TG Control", [("Enable", 1)]),
+            ("Remote Commands", [("Enable", 0)]),
+        ])
+    if hub and insts:
+        rf = c["rf"]; g = rf.get("gains") or {}
+        crx, ctx = hub_centers(c, mode, insts)
+        secs = [
             ("sdr", [("device", (rf.get("device") or "driver=sx").replace("eahub", "sx")), ("sample_rate", HUB_FS),
-                     ("rx_freq", ul), ("tx_freq", dl), ("ppm", float(rf.get("ppm_err") or 0)),
+                     ("rx_freq", crx), ("tx_freq", ctx), ("ppm", float(rf.get("ppm_err") or 0)),
                      ("tx_lead_blocks", int(d.get("hub_lead_blocks", 4))),
                      ("lna", float(g.get("rx_gain_lna", 42))), ("pga", float(g.get("rx_gain_pga", 16))),
                      ("dac", float(g.get("tx_gain_dac", 9))), ("mixer", float(g.get("tx_gain_mixer", 30)))]),
-            ("tetra", [("enabled", 1), ("level", float(d.get("tetra_level", 0.8)))]),
-            ("dmr", [("enabled", 1), ("rx_freq", rx), ("tx_freq", tx), ("level", float(d.get("level", 0.3))),
-                     ("control_delay", int(d.get("control_delay", -1))), ("modem_port", 48100), ("local_port", 48200)]),
+            ("tetra", [("enabled", mode == "both"), ("level", float(d.get("tetra_level", 0.8)))]),
             ("hub", [("status", HUB_STATUS)]),
-        ])
+        ]
+        # el nivel de cada canal se reparte para que la suma no sature
+        lvl = float(d.get("level", 0.3)) if mode == "both" else min(0.9 / len(insts), float(d.get("level", 0.3)) * 3 / len(insts))
+        for idx, i in enumerate(insts):
+            secs.append((f"chan{idx + 1}", [("enabled", 1), ("name", i["name"]), ("rx_freq", i["rx"]), ("tx_freq", i["tx"]),
+                                            ("level", round(lvl, 3)), ("control_delay", int(d.get("control_delay", -1))),
+                                            ("modem_port", 48100 + idx), ("local_port", 48200 + idx)]))
+        files["sdrhub.ini"] = _ini(secs)
     return files
 
 def write_dmr_files(c, mode):
@@ -2054,9 +2128,8 @@ def write_dmr_files(c, mode):
         if not os.path.exists(f):
             os.makedirs(os.path.dirname(f), exist_ok=True); open(f, "a").close()
 
-def _svc(action, unit):
-    ok, msg = systemctl(action, unit)
-    return ok, msg
+def iq_unit(n): return f"eastation-mmdvmiq@{n}.service"
+def host_unit(n): return f"eastation-mmdvmhost@{n}.service"
 
 def apply_mode(cfg, new_mode=None):
     """Cambia el modo de radio: genera configs y arranca/para los servicios. Devuelve (ok, mensaje)."""
@@ -2064,34 +2137,38 @@ def apply_mode(cfg, new_mode=None):
     if mode not in MODES: return False, "modo desconocido"
     errs = dmr_errors(c, mode)
     if errs: return False, "; ".join(errs)
-    have = dmr_installed()
+    have = dmr_installed(); hub = uses_hub(c, mode); insts = mm_instances(c, mode)
     if mode != "tetra":
         mm = mm_modes(c)
         need = (["MMDVM-IQ", "MMDVM-Host", "mosquitto"] + (["DMRGateway"] if mm["dmr"] else []) + (["YSFGateway"] if mm["ysf"] else [])
-                + (["NXDNGateway"] if mm["nxdn"] else []) + (["ea-sdrhub", "eahub_module"] if mode == "both" else []))
+                + (["NXDNGateway"] if mm["nxdn"] else []) + (["ea-sdrhub"] if hub else []) + (["eahub_module"] if mode == "both" else []))
         miss = [n for n in need if not have.get(n)]
-        if miss: return False, "falta instalar el DMR (" + ", ".join(miss) + "): pulsa «Instalar DMR»"
+        if miss: return False, "falta instalar (" + ", ".join(miss) + "): pulsa «Instalar MMDVM»"
     eng = c["engine"]["unit"]
     c.setdefault("radio", {})["mode"] = mode; cfg.save()
-    steps = []
-    # 1) parar lo que sobra
-    if mode != "both": systemctl("disable", DMR_UNITS["hub"]); systemctl("stop", DMR_UNITS["hub"])
+    steps = []; used = {i["name"] for i in insts}
+    # 1) parar lo que sobra (y los canales de MMDVM, que se vuelven a arrancar con la config nueva)
+    for n in INST_NAMES:
+        systemctl("stop", iq_unit(n)); systemctl("stop", host_unit(n))
+        if n not in used: systemctl("disable", iq_unit(n)); systemctl("disable", host_unit(n))
+    if not hub: systemctl("disable", DMR_UNITS["hub"]); systemctl("stop", DMR_UNITS["hub"])
     if mode == "tetra":
-        for u in ("gw", "ysf", "nxdn", "host", "iq"): systemctl("disable", DMR_UNITS[u]); systemctl("stop", DMR_UNITS[u])
+        for u in ("gw", "ysf", "nxdn"): systemctl("disable", DMR_UNITS[u]); systemctl("stop", DMR_UNITS[u])
     else:
         write_dmr_files(c, mode)
-        systemctl("stop", DMR_UNITS["iq"])
     if mode == "dmr":
         systemctl("disable", eng); systemctl("stop", eng); steps.append("BTS TETRA parada")
     # 2) arrancar lo que toca
-    if mode == "both":
-        systemctl("stop", eng)
+    if hub:
+        if mode == "both": systemctl("stop", eng)
+        try: os.remove(HUB_STATUS)
+        except OSError: pass
         systemctl("enable", DMR_UNITS["hub"]); ok, msg = systemctl("restart", DMR_UNITS["hub"])
         if not ok: return False, "no arranca ea-sdrhub: " + msg[:200]
         for _ in range(30):                       # esperar a que el hub tenga el SXceiver
-            if os.path.exists("/dev/shm/eahub") and os.path.exists(HUB_STATUS): break
+            if os.path.exists(HUB_STATUS): break
             time.sleep(0.3)
-        else: return False, "ea-sdrhub no responde: mira su log en Sistema"
+        else: return False, "ea-sdrhub no responde: mira su log en Modo y DMR → Ver log"
         steps.append("SXceiver repartido (ea-sdrhub)")
     if mode in ("tetra", "both"):
         ok, msg = render_engine_config(cfg)
@@ -2101,25 +2178,36 @@ def apply_mode(cfg, new_mode=None):
     if mode != "tetra":
         systemctl("enable", "mosquitto.service"); systemctl("start", "mosquitto.service")
         mm = mm_modes(c)
-        for u in ("gw", "ysf", "nxdn", "host", "iq"):
-            if u in GW_OF and not mm[GW_OF[u]]:
+        for u in ("gw", "ysf", "nxdn"):
+            if not mm[GW_OF[u]]:
                 systemctl("disable", DMR_UNITS[u]); systemctl("stop", DMR_UNITS[u]); continue
             systemctl("enable", DMR_UNITS[u]); ok, msg = systemctl("restart", DMR_UNITS[u])
             if not ok: steps.append(f"{DMR_UNITS[u]} no arranca: {msg[:120]}")
-        steps.append(" + ".join(k.upper() for k, v in mm.items() if v) + " en marcha")
+        for i in insts:
+            for unit in (iq_unit(i["name"]), host_unit(i["name"])):
+                systemctl("enable", unit); ok, msg = systemctl("restart", unit)
+                if not ok: steps.append(f"{unit} no arranca: {msg[:120]}")
+        if mm_layout(c) == "multi": steps.append(" · ".join(f"{MODE_LABEL[i['name']]} {i['tx']/1e6:.4f}" for i in insts) + " MHz")
+        else: steps.append(" + ".join(k.upper() for k, v in mm.items() if v) + " en marcha")
     S.emit("config", text="Modo de radio: " + {"tetra": "TETRA", "dmr": "MMDVM", "both": "TETRA + MMDVM"}[mode])
     return True, " · ".join(steps)
 
 def dmr_status(c):
     st = {"mode": radio_mode(c), "installed": dmr_installed(), "units": {}, "hub": None,
           "simultaneous": dict(zip(("ok", "model"), can_simultaneous())), "install": DMRINST.info() if DMRINST else None}
-    for k, u in list(DMR_UNITS.items()) + [("engine", c["engine"]["unit"]), ("mqtt", "mosquitto.service")]:
-        st["units"][k] = engine_status(u)
+    insts = mm_instances(c) if radio_mode(c) != "tetra" else mm_instances(c, "dmr")
+    for k in ("hub", "gw", "ysf", "nxdn"): st["units"][k] = engine_status(DMR_UNITS[k])
+    st["units"]["engine"] = engine_status(c["engine"]["unit"]); st["units"]["mqtt"] = engine_status("mosquitto.service")
+    st["channels"] = [{"name": i["name"], "tx": i["tx"], "rx": i["rx"], "iq": engine_status(iq_unit(i["name"])),
+                       "host": engine_status(host_unit(i["name"]))} for i in insts]
     try:
         with open(HUB_STATUS) as f: st["hub"] = json.load(f)
     except Exception: pass
     with S.lock: st["slots"] = {str(k): (dict(v) if v else None) for k, v in S.dmr.items()}
-    st["modes"] = mm_modes(c)
+    st["modes"] = mm_modes(c); st["layout"] = mm_layout(c)
+    if uses_hub(c, radio_mode(c) if radio_mode(c) != "tetra" else "dmr") and insts and all(400e6 < i["tx"] < 480e6 for i in insts):
+        crx, ctx = hub_centers(c, radio_mode(c) if radio_mode(c) != "tetra" else "dmr", insts)
+        st["centers"] = {"rx": crx, "tx": ctx}
     return st
 
 class DmrInstaller:
@@ -2175,7 +2263,7 @@ class DmrInstaller:
 DMRINST = None
 
 class DmrListener:
-    """Lee la actividad DMR que MMDVM-Host publica por MQTT (topic eastation-host/json)."""
+    """Lee la actividad que publican por MQTT los MMDVM-Host de cada canal (eastation-host-<canal>/json)."""
     def __init__(self): self.proc = None
 
     def loop(self):
@@ -2183,7 +2271,9 @@ class DmrListener:
             if radio_mode(CFG.data) == "tetra" or not shutil.which("mosquitto_sub"):
                 time.sleep(10); continue
             try:
-                self.proc = subprocess.Popen(["mosquitto_sub", "-h", "127.0.0.1", "-t", "eastation-host/json"],
+                topics = []
+                for n in INST_NAMES: topics += ["-t", f"eastation-host-{n}/json"]
+                self.proc = subprocess.Popen(["mosquitto_sub", "-h", "127.0.0.1"] + topics,
                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
                 for line in self.proc.stdout:
                     try: self.handle(json.loads(line))
@@ -2672,6 +2762,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/dmr/log":
             k = parse_qs(u.query).get("unit", ["host"])[0]
             unit2 = DMR_UNITS.get(k) or ("mosquitto.service" if k == "mqtt" else None)
+            mt = re.fullmatch(r"(iq|host)-(main|dmr|ysf|nxdn)", k)
+            if mt: unit2 = (iq_unit if mt.group(1) == "iq" else host_unit)(mt.group(2))
             if not unit2: return self._send(400, {"error": "unidad"})
             ok, out = _run(["journalctl", "-u", unit2, "-n", "80", "--no-pager", "-o", "short-iso"], timeout=15)
             return self._send(200, {"lines": out.splitlines()[-80:]})
@@ -3096,6 +3188,14 @@ class Handler(BaseHTTPRequestHandler):
                         v = float(b[k])
                         if not 0.0 < v <= 1.0: raise ValueError(f"{k}: entre 0 y 1")
                         d[k] = v
+                if b.get("layout") in ("single", "multi"): d["layout"] = b["layout"]
+                if isinstance(b.get("chan_freqs"), dict):
+                    cf = d.setdefault("chan_freqs", {})
+                    for k in ("dmr", "ysf", "nxdn"):
+                        v = b["chan_freqs"].get(k) or {}
+                        for kk in ("tx_mhz", "rx_mhz"):
+                            if str(v.get(kk, "")).strip():
+                                cf.setdefault(k, {})[kk[:2] + "_freq_hz"] = int(round(float(str(v[kk]).replace(",", ".")) * 1e6))
                 if isinstance(b.get("modes"), dict):
                     d["modes"] = {k: bool(b["modes"].get(k)) for k in ("dmr", "ysf", "nxdn")}
                 y = b.get("ysf")

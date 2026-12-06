@@ -544,7 +544,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
   <div class="card"><h3>Modo de radio <span class="r hint" id="mdModel"></span></h3>
     <div class="modes" id="mdModes">
       <div class="mode" data-mode="tetra"><b>TETRA</b><span>El SXceiver trabaja solo como BTS TETRA (lo de siempre).</span></div>
-      <div class="mode" data-mode="dmr"><b>DMR · YSF · NXDN</b><span>El SXceiver hace de hotspot o repetidor MMDVM, como Pi-Star: cambia solo al modo de quien habla. La BTS TETRA se para.</span></div>
+      <div class="mode" data-mode="dmr"><b>DMR · YSF · NXDN</b><span>El SXceiver hace de hotspot o repetidor MMDVM: un canal que cambia solo de modo (como Pi-Star) o varios canales a la vez. La BTS TETRA se para.</span></div>
       <div class="mode" data-mode="both"><b>TETRA + DMR · YSF · NXDN</b><span>TETRA y los modos MMDVM a la vez con el mismo SXceiver. Solo Raspberry Pi 4 o 5.</span></div>
     </div>
     <div class="hint" id="mdWhy" style="margin-top:10px"></div>
@@ -554,27 +554,30 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
   <div class="grid g2" style="margin-top:14px">
     <div class="card"><h3>Modos digitales (MMDVM)</h3>
       <div class="mmsw"><label class="sw"><input type="checkbox" id="mDmr"><span>DMR</span></label><label class="sw"><input type="checkbox" id="mYsf"><span>YSF / C4FM</span></label><label class="sw"><input type="checkbox" id="mNxdn"><span>NXDN</span></label></div>
-      <div class="hint">Los modos activos comparten la misma frecuencia: la estación cambia sola al modo de quien habla, uno cada vez.</div>
+      <div class="modes" id="mdLayout" style="grid-template-columns:1fr 1fr;margin-top:8px">
+        <div class="mode" data-layout="single"><b>Un canal</b><span>Todos los modos en la misma frecuencia: cambia solo al modo de quien habla, uno cada vez (como Pi-Star).</span></div>
+        <div class="mode" data-layout="multi"><b>Cada modo en su frecuencia</b><span>Varios canales a la vez, uno por modo. Siempre dúplex y dentro de la banda del SXceiver.</span></div>
+      </div>
       <div class="form" style="margin-top:12px">
         <label>Indicativo<input id="dCs" style="text-transform:uppercase" placeholder="el de la estación"></label>
         <label>DMR ID<input id="dId" inputmode="numeric" placeholder="7 cifras"></label>
         <label>Sufijo (opcional)<input id="dSuf" inputmode="numeric" placeholder="01-99"><span class="hint">Para tener varios hotspots con el mismo DMR ID</span></label>
         <label>Código de color<input id="dCc" type="number" min="0" max="15"></label>
-        <label>TX de la estación (MHz)<input id="dTx" type="number" step="0.0125" inputmode="decimal"><span class="hint">Donde escuchan los walkies</span></label>
-        <label>RX de la estación (MHz)<input id="dRx" type="number" step="0.0125" inputmode="decimal"><span class="hint" id="dRxHint">Donde transmiten los walkies</span></label>
+        <label class="cfq">TX de la estación (MHz)<input id="dTx" type="number" step="0.0125" inputmode="decimal"><span class="hint">Donde escuchan los walkies</span></label>
+        <label class="cfq">RX de la estación (MHz)<input id="dRx" type="number" step="0.0125" inputmode="decimal"><span class="hint" id="dRxHint">Donde transmiten los walkies</span></label>
       </div>
-      <label class="sw" style="margin-top:12px"><input type="checkbox" id="dDup"><span>Dúplex (repetidor, dos slots)</span><span class="hint" id="dDupHint">Apagado = hotspot simplex en una frecuencia (slot 2)</span></label>
+      <label class="sw cfq" style="margin-top:12px"><input type="checkbox" id="dDup"><span>Dúplex (repetidor, dos slots)</span><span class="hint" id="dDupHint">Apagado = hotspot simplex en una frecuencia (slot 2)</span></label>
       <label class="sw"><input type="checkbox" id="dS1"><span>Slot 1 hacia la red</span></label>
       <label class="sw"><input type="checkbox" id="dS2"><span>Slot 2 hacia la red</span></label>
       <div class="hint" id="dBand" style="margin-top:8px"></div>
-      <div class="mmsec" id="secDmr"><h3>Red DMR</h3>
+      <div class="mmsec" id="secDmr"><h3>DMR</h3><div class="form chf" style="margin-bottom:10px"><label>TX DMR (MHz)<input id="cfDMRTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX DMR (MHz)<input id="cfDMRRx" type="number" step="0.0125" inputmode="decimal"></label></div>
       <div class="form">
         <label>Nombre<input id="dNn" placeholder="BrandMeister"></label>
         <label>Servidor (máster)<input id="dNh" placeholder="dirección del máster"><span class="hint">En BrandMeister: el máster de tu país (mira brandmeister.network)</span></label>
         <label>Puerto<input id="dNp" type="number" placeholder="62031"></label>
         <label>Contraseña<input id="dNw" type="password" autocomplete="new-password"><span class="hint">La de hotspot de tu cuenta (en BrandMeister: SelfCare → Hotspot Security)</span></label>
       </div></div>
-      <div class="mmsec" id="secYsf"><h3>YSF / C4FM</h3>
+      <div class="mmsec" id="secYsf"><h3>YSF / C4FM</h3><div class="form chf" style="margin-bottom:10px"><label>TX YSF (MHz)<input id="cfYSFTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX YSF (MHz)<input id="cfYSFRx" type="number" step="0.0125" inputmode="decimal"></label></div>
         <div class="form">
           <label>Reflector al arrancar<input id="yStart" placeholder="p. ej. ES ADER o FCS00120"><span class="hint">Nombre o número del reflector YSF, o sala FCS. Vacío = ninguno</span></label>
           <label>Desconectar tras (min)<input id="yInact" type="number" min="0" max="600"><span class="hint">Sin actividad en RF. 0 = nunca</span></label>
@@ -582,7 +585,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
         <label class="sw" style="margin-top:8px"><input type="checkbox" id="yRev"><span>Volver al reflector de arranque tras ese tiempo</span></label>
         <label class="sw"><input type="checkbox" id="yWx"><span>Pasar los comandos Wires-X al reflector</span></label>
       </div>
-      <div class="mmsec" id="secNxdn"><h3>NXDN</h3>
+      <div class="mmsec" id="secNxdn"><h3>NXDN</h3><div class="form chf" style="margin-bottom:10px"><label>TX NXDN (MHz)<input id="cfNXDNTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX NXDN (MHz)<input id="cfNXDNRx" type="number" step="0.0125" inputmode="decimal"></label></div>
         <div class="form">
           <label>NXDN ID<input id="nId" inputmode="numeric" placeholder="1-65519"><span class="hint">Tu ID de NXDN (en radioid.net), no es el de DMR</span></label>
           <label>RAN<input id="nRan" type="number" min="0" max="63"></label>
@@ -1023,12 +1026,19 @@ function mmCards(){const m=MMODES(),D=(ST&&ST.dmr)||{},L=[];
   if(m.dmr)L.push(['1','DMR TS1'],['2','DMR TS2']);if(m.ysf)L.push(['ysf','YSF']);if(m.nxdn)L.push(['nxdn','NXDN']);
   return L.map(([k,lbl])=>{const s=D[k];return s?`<div class="slot dmr busy"><div class="n">${lbl} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${flag(s)}${esc(s.callsign)}</div><div class="x">${esc(tgTxt(s.gssi))}</div></div>`
     :`<div class="slot dmr"><div class="n">${lbl}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('')}
-function mmSecs(){$('#secDmr').hidden=!$('#mDmr').checked;$('#secYsf').hidden=!$('#mYsf').checked;$('#secNxdn').hidden=!$('#mNxdn').checked}
+let MDlay='single';
+function mmSecs(){$('#secDmr').hidden=!$('#mDmr').checked;$('#secYsf').hidden=!$('#mYsf').checked;$('#secNxdn').hidden=!$('#mNxdn').checked;
+  const multi=MDlay==='multi';$$('.cfq').forEach(e=>e.style.display=multi?'none':'');$$('.chf').forEach(e=>e.style.display=multi?'':'none');
+  $$('#mdLayout .mode').forEach(m=>m.classList.toggle('on',m.dataset.layout===MDlay));
+  // con un canal, la red DMR solo tiene título si hay más secciones
+  if(typeof mdBand==='function')mdBand()}
+$$('#mdLayout .mode').forEach(m=>m.onclick=()=>{MDlay=m.dataset.layout;mmSecs()});
 ['#mDmr','#mYsf','#mNxdn'].forEach(id=>$(id).addEventListener('change',mmSecs));
 let MD=null,MDsel=null,MDt=null;
 async function mdLoad(){
   if(DEMO){MD={mode:MODE(),installed:{'MMDVM-IQ':true,'MMDVM-Host':true,DMRGateway:true,YSFGateway:true,NXDNGateway:true,'ea-sdrhub':true,eahub_module:true,mosquitto:true},
-    units:MODE()==='tetra'?{engine:'active',hub:'inactive',iq:'inactive',host:'inactive',gw:'inactive',ysf:'inactive',nxdn:'inactive',mqtt:'active'}:{engine:MODE()==='dmr'?'inactive':'active',hub:MODE()==='both'?'active':'inactive',iq:'active',host:'active',gw:'active',ysf:'active',nxdn:'active',mqtt:'active'},hub:MODE()==='both'?{fs:600000,engine_connected:true,tx_late:0,dev_rx_errors:0,dev_tx_errors:0,dmr:{modem:true,tx:false}}:null,simultaneous:{ok:true,model:'Raspberry Pi 4 Model B (demo)'},install:null,slots:{},errors:[]}}
+    units:MODE()==='tetra'?{engine:'active',hub:'inactive',iq:'inactive',host:'inactive',gw:'inactive',ysf:'inactive',nxdn:'inactive',mqtt:'active'}:{engine:MODE()==='dmr'?'inactive':'active',hub:MODE()==='both'?'active':'inactive',iq:'active',host:'active',gw:'active',ysf:'active',nxdn:'active',mqtt:'active'},hub:(MODE()==='both'||CFG.dmr.layout==='multi')&&MODE()!=='tetra'?{fs:600000,engine_connected:true,tx_late:0,dev_rx_errors:0,dev_tx_errors:0,channels:(CFG.dmr.layout==='multi'?['dmr','ysf','nxdn']:['main']).map(n=>({name:n,modem:true,tx:false}))}:null,
+    layout:CFG.dmr.layout,channels:MODE()==='tetra'?[]:(CFG.dmr.layout==='multi'?['dmr','ysf','nxdn'].map(n=>({name:n,tx:CFG.dmr.chan_freqs[n].tx_freq_hz,rx:CFG.dmr.chan_freqs[n].rx_freq_hz,iq:'active',host:'active'})):[{name:'main',tx:CFG.dmr.tx_freq_hz,rx:CFG.dmr.rx_freq_hz,iq:'active',host:'active'}]),simultaneous:{ok:true,model:'Raspberry Pi 4 Model B (demo)'},install:null,slots:{},errors:[]}}
   else{try{MD=await(await fetch('api/dmr')).json()}catch(e){return}}
   if(MDsel===null)MDsel=MD.mode;mdRender();mdFill();
   clearTimeout(MDt);if($('#v-modo').classList.contains('on'))MDt=setTimeout(mdLoad,(MD.install&&MD.install.busy)?2000:5000)}
@@ -1040,9 +1050,10 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
     if(k===MD.mode)m.insertAdjacentHTML('beforeend','<span class="tagx rf now">ACTIVO</span>')});
   const why=[];if(!sim.ok)why.push('TETRA + DMR a la vez necesita una Raspberry Pi 4 o 5; esta es: '+(sim.model||'desconocida')+'.');
   if(MDsel!=='tetra'&&MD.errors&&MD.errors.length&&MDsel===MD.mode)why.push('Falta: '+MD.errors.join('; '));
-  if(MDsel==='both')why.push('Con TETRA + MMDVM el SXceiver reparte su banda de 600 kHz: DMR, YSF y NXDN van en un canal a menos de 250 kHz de las frecuencias TETRA, y la potencia de TX se comparte entre las dos señales.');
+  if(MDsel==='both')why.push('Con TETRA + MMDVM el SXceiver reparte su banda de 600 kHz: los canales DMR, YSF y NXDN van a menos de 250 kHz de las frecuencias TETRA, y la potencia de TX se reparte entre todas las señales.');
   $('#mdWhy').textContent=why.join(' ');
-  const MM=MD.modes||MMODES(),U=MD.units||{},nm={engine:'BTS TETRA',hub:'ea-sdrhub',iq:'MMDVM-IQ',host:'MMDVM-Host',...(MM.dmr?{gw:'DMRGateway'}:{}),...(MM.ysf?{ysf:'YSFGateway'}:{}),...(MM.nxdn?{nxdn:'NXDNGateway'}:{}),mqtt:'mosquitto'};
+  const MM=MD.modes||MMODES(),U=MD.units||{},nm={engine:'BTS TETRA',hub:'ea-sdrhub',...(MM.dmr?{gw:'DMRGateway'}:{}),...(MM.ysf?{ysf:'YSFGateway'}:{}),...(MM.nxdn?{nxdn:'NXDNGateway'}:{}),mqtt:'mosquitto'};
+  (MD.channels||[]).forEach(c=>{U['iq-'+c.name]=c.iq;nm['iq-'+c.name]='MMDVM-IQ'+(c.name==='main'?'':' '+c.name.toUpperCase());U['host-'+c.name]=c.host;nm['host-'+c.name]='MMDVM-Host'+(c.name==='main'?'':' '+c.name.toUpperCase())});
   $('#mdSvcs').innerHTML=Object.entries(nm).map(([k,n])=>`<span class="chip ${U[k]==='active'?'ok':(U[k]==='failed'?'bad':'')}">${U[k]==='active'?'●':'○'} ${n}</span>`).join('');
   const H=MD.installed||{},hv={'MMDVM-IQ':'MMDVM-IQ','MMDVM-Host':'MMDVM-Host',DMRGateway:'DMRGateway',YSFGateway:'YSFGateway',NXDNGateway:'NXDNGateway','ea-sdrhub':'ea-sdrhub',eahub_module:'módulo eahub',mosquitto:'mosquitto'};
   $('#mdHave').innerHTML=Object.entries(hv).map(([k,n])=>`<span class="chip ${H[k]?'ok':''}">${H[k]?'✓':'✗'} ${n}</span>`).join('');
@@ -1051,7 +1062,11 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
   $('#mdInstall').textContent=all?'Reinstalar / actualizar MMDVM':'Instalar MMDVM';$('#mdInstall').disabled=!!I.busy;
   $('#mdLog').hidden=!(I.busy||I.log);$('#mdLog').textContent=(I.log||'')+(I.result&&!I.busy?'\n→ '+I.result:'');
   if(I.busy)$('#mdLog').scrollTop=1e9;
-  const h=MD.hub;$('#mdHub').innerHTML=h?`SXceiver repartido: ${(h.fs/1000).toFixed(0)} kS/s · motor TETRA ${h.engine_connected?'<b style="color:var(--ok)">conectado</b>':'<b style="color:var(--bad)">sin conectar</b>'} · TX tarde ${h.tx_late} · errores SDR ${h.dev_rx_errors+h.dev_tx_errors}`+(h.dmr?` · DMR ${h.dmr.modem?'<b style="color:var(--ok)">MMDVM-IQ conectado</b>':'<b style="color:var(--bad)">sin MMDVM-IQ</b>'}${h.dmr.tx?' · <span class="tagx air">TX</span>':''}`:''):(MD.mode==='both'?'ea-sdrhub no responde':'—');
+  const h=MD.hub;$('#mdHub').innerHTML=h?`SXceiver repartido: ${(h.fs/1000).toFixed(0)} kS/s · motor TETRA ${h.engine_connected?'<b style="color:var(--ok)">conectado</b>':'<b style="color:var(--bad)">sin conectar</b>'} · TX tarde ${h.tx_late} · errores SDR ${h.dev_rx_errors+h.dev_tx_errors}`+(h.channels||[]).map(c=>` · ${esc((c.name==='main'?'MMDVM':c.name.toUpperCase()))} ${c.modem?'<b style="color:var(--ok)">ok</b>':'<b style="color:var(--bad)">sin MMDVM-IQ</b>'}${c.tx?' <span class="tagx air">TX</span>':''}`).join('')
+    :((MD.mode==='both'||(MD.mode==='dmr'&&MD.layout==='multi'))?'ea-sdrhub no responde':'—');
+  const chs=MD.channels||[];if(chs.length&&MD.mode!=='tetra')$('#mdHub').innerHTML+='<br>'+chs.map(c=>`${c.name==='main'?'Canal':c.name.toUpperCase()}: TX ${mhz(c.tx)} · RX ${mhz(c.rx)} MHz <span class="hint">(MMDVM-IQ ${c.iq==='active'?'●':'○'} MMDVM-Host ${c.host==='active'?'●':'○'})</span>`).join('<br>');
+  const ls=$('#mdLogUnit'),want=chs.flatMap(c=>[['host-'+c.name,'MMDVM-Host'+(c.name==='main'?'':' '+c.name.toUpperCase())],['iq-'+c.name,'MMDVM-IQ'+(c.name==='main'?'':' '+c.name.toUpperCase())]]).concat([['gw','DMRGateway'],['ysf','YSFGateway'],['nxdn','NXDNGateway'],['hub','ea-sdrhub'],['mqtt','mosquitto']]);
+  if(ls.dataset.k!==want.map(w=>w[0]).join()){ls.dataset.k=want.map(w=>w[0]).join();ls.innerHTML=want.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}
   $('#mdSlots').innerHTML=MD.mode==='tetra'?'':mmCards();
   mdBand()}
 function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill._d=1;const d=c.dmr;
@@ -1062,8 +1077,19 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
   const y=d.ysf||{};$('#yStart').value=y.startup||'';$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
-  const nx=d.nxdn||{};$('#nId').value=nx.id||'';$('#nRan').value=nx.ran??1;$('#nStatic').value=nx.static||'';mmSecs();mdBand()}
+  const nx=d.nxdn||{};$('#nId').value=nx.id||'';$('#nRan').value=nx.ran??1;$('#nStatic').value=nx.static||'';
+  MDlay=d.layout==='multi'?'multi':'single';const cf=d.chan_freqs||{};
+  [['DMR','dmr'],['YSF','ysf'],['NXDN','nxdn']].forEach(([M,k])=>{const f=cf[k]||{};$('#cf'+M+'Tx').value=f.tx_freq_hz?mhz(f.tx_freq_hz):'';$('#cf'+M+'Rx').value=f.rx_freq_hz?mhz(f.rx_freq_hz):''});
+  mmSecs();mdBand()}
 function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='both',dl=c.rf.dl_freq_hz,ul=dl+c.rf.duplex_hz;
+  if(MDlay==='multi'){const ch=[['DMR','#mDmr'],['YSF','#mYsf'],['NXDN','#mNxdn']].filter(([M,id])=>$(id).checked).map(([M])=>({M,tx:parseFloat($('#cf'+M+'Tx').value)*1e6,rx:parseFloat($('#cf'+M+'Rx').value)*1e6}));
+    let ctx,crx;if(both){ctx=dl;crx=ul}else if(ch.length){const mid=a=>(Math.min(...a)+Math.max(...a))/2;ctx=mid(ch.map(x=>x.tx));crx=mid(ch.map(x=>x.rx))}
+    const ok=(f,c0)=>Math.abs(f-c0)<=252000,sep=ch.every((a,i)=>ch.every((b,j)=>i>=j||(Math.abs(a.tx-b.tx)>=25000&&Math.abs(a.rx-b.rx)>=25000)));
+    const span=a=>a.length?(Math.max(...a)-Math.min(...a))/1000:0;
+    $('#dBand').innerHTML=ch.length?`${both?'Con TETRA: cada canal a menos de 252 kHz de TETRA ('+mhz(dl)+' / '+mhz(ul)+' MHz) y a 25 kHz o más de ella.':'Todos los canales tienen que caber en 504 kHz (TX entre sí y RX entre sí).'} `+
+      ch.map(x=>`${x.M} ${isNaN(x.tx)?'—':mhz(x.tx)}/${isNaN(x.rx)?'—':mhz(x.rx)} ${(!isNaN(x.tx)&&ok(x.tx,ctx)&&ok(x.rx,crx))?'✓':'<b style="color:var(--bad)">✗</b>'}`).join(' · ')+
+      `<br>Ocupación: TX ${span(ch.map(x=>x.tx)).toFixed(0)} kHz, RX ${span(ch.map(x=>x.rx)).toFixed(0)} kHz${sep?'':' · <b style="color:var(--bad)">separa los canales al menos 25 kHz</b>'}`:'';
+    return}
   $('#dDup').disabled=both;if(both)$('#dDup').checked=true;
   const dup=$('#dDup').checked;$('#dRx').disabled=!dup;if(!dup)$('#dRx').value=$('#dTx').value;
   $('#dDupHint').textContent=both?'Con TETRA + MMDVM siempre dúplex: los walkies van en modo repetidor':'Apagado = hotspot simplex en una frecuencia (slot 2)';
@@ -1071,7 +1097,7 @@ function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='bo
   const tx=parseFloat($('#dTx').value)*1e6,rx=parseFloat($('#dRx').value)*1e6,ok=(f,c)=>Math.abs(f-c)<=252000&&Math.abs(f-c)>=25000;
   $('#dBand').innerHTML=`TX DMR permitido: ${mhz(dl-252000)}–${mhz(dl+252000)} MHz (sin pisar ${mhz(dl)}) ${ok(tx,dl)?'✓':'<b style="color:var(--bad)">✗</b>'}<br>RX DMR permitido: ${mhz(ul-252000)}–${mhz(ul+252000)} MHz (sin pisar ${mhz(ul)}) ${ok(rx,ul)?'✓':'<b style="color:var(--bad)">✗</b>'}`}
 $$('#mdModes .mode').forEach(m=>m.onclick=()=>{if(m.classList.contains('off'))return;MDsel=m.dataset.mode;mdRender()});
-['#dTx','#dRx','#dDup'].forEach(id=>$(id).addEventListener('input',mdBand));$('#dDup').addEventListener('change',mdBand);
+['#dTx','#dRx','#dDup','#cfDMRTx','#cfDMRRx','#cfYSFTx','#cfYSFRx','#cfNXDNTx','#cfNXDNRx'].forEach(id=>$(id).addEventListener('input',mdBand));['#mDmr','#mYsf','#mNxdn'].forEach(id=>$(id).addEventListener('change',mdBand));$('#dDup').addEventListener('change',mdBand);
 $('#mdApply').onclick=async()=>{if(!MDsel)return;
   const lbl={tetra:'TETRA',dmr:'DMR · YSF · NXDN',both:'TETRA + DMR · YSF · NXDN'}[MDsel];
   if(!confirmBox('¿Cambiar el modo de radio a '+lbl+'? La radio se corta unos segundos.'))return;
@@ -1085,7 +1111,8 @@ $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId')
   network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value},
   modes:{dmr:$('#mDmr').checked,ysf:$('#mYsf').checked,nxdn:$('#mNxdn').checked},
   ysf:{startup:$('#yStart').value,inactivity_min:$('#yInact').value,revert:$('#yRev').checked,wiresx_passthrough:$('#yWx').checked},
-  nxdn:{id:$('#nId').value,ran:$('#nRan').value,static:$('#nStatic').value}};
+  nxdn:{id:$('#nId').value,ran:$('#nRan').value,static:$('#nStatic').value},layout:MDlay,
+  chan_freqs:{dmr:{tx_mhz:$('#cfDMRTx').value,rx_mhz:$('#cfDMRRx').value},ysf:{tx_mhz:$('#cfYSFTx').value,rx_mhz:$('#cfYSFRx').value},nxdn:{tx_mhz:$('#cfNXDNTx').value,rx_mhz:$('#cfNXDNRx').value}}};
   if(await post('api/dmr/config',b)){mdFill._d=0;CFG=null;await fetchState();mdLoad()}};
 $('#mdInstall').onclick=async()=>{if(!confirmBox('¿Instalar DMR, YSF y NXDN? Tarda entre 5 y 25 minutos y necesita internet. La BTS sigue funcionando mientras tanto.'))return;
   await post('api/dmr/install',{});setTimeout(mdLoad,1500)};
@@ -1924,7 +1951,8 @@ function startDemo(){if(DEMO)return;DEMO=true;
       {id:'pruebas',name:'Servidor de pruebas',core_host:'tetra.ejemplo.net',core_port:9000,core_tls:true,mcc:901,mnc:2,core_user:'1000001',core_pass:'',talkgroups:[91,214]}]};
   CFG.radio=CFG.radio||{mode:/both/.test(location.search)?'both':'tetra'};CFG.dmr=CFG.dmr||{dmr_id:'2140001',suffix:'',callsign:'',tx_freq_hz:CFG.rf.dl_freq_hz+150000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+150000,duplex:true,colour_code:1,slot1:true,slot2:true,
     network:{name:'BrandMeister',host:'master.ejemplo.net',port:62031,password:''},rx_gain:50,tx_gain:30,rx_level:50,tx_level:50,level:0.3,tetra_level:0.8,control_delay:-1,hub_lead_blocks:4,tx_invert:true,rx_invert:false,cw_id:false,
-    modes:{dmr:true,ysf:true,nxdn:true},ysf:{startup:'ES ADER',inactivity_min:10,revert:false,wiresx_passthrough:false},nxdn:{id:'12345',ran:1,static:'65000'}};
+    modes:{dmr:true,ysf:true,nxdn:true},ysf:{startup:'ES ADER',inactivity_min:10,revert:false,wiresx_passthrough:false},nxdn:{id:'12345',ran:1,static:'65000'},
+    layout:/multi/.test(location.search)?'multi':'single',chan_freqs:{dmr:{tx_freq_hz:CFG.rf.dl_freq_hz+100000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+100000},ysf:{tx_freq_hz:CFG.rf.dl_freq_hz+150000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+150000},nxdn:{tx_freq_hz:CFG.rf.dl_freq_hz-125000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz-125000}}};
   ST={engine:'demo',demo:true,nextion:'conectada en /dev/serial0',terminals:[],timeslots:{1:{use:'MCCH'},2:null,3:null,4:null},dmr:{1:null,2:null,ysf:null,nxdn:null},events:[],activity:Array.from({length:60},()=>Math.random()<.4?Math.floor(Math.random()*4):0),
     care:{log2ram_installed:true,log2ram_active:true,journald_limits:true,journal_bytes:31e6,varlog_bytes:36e6,dev:'mmcblk0',written_mb:84.2,written_mb_day:96.3,uptime_h:21,watchdog_dev:true,watchdog_conf:true,watchdog_runtime:'15s',watchdog_active:true,busy:'',msg:''},health:{supported:true,level:'ok',uv_now:false,uv_boot:true,thr_now:[],thr_boot:['tensión baja'],uv_count:1,uv_last:now()-5400,temp:52.4,temp_max:58.1,volt:1.2875,temp_level:'ok',raw:'0x50000',temp_warn:70,temp_crit:80,temps:Array.from({length:120},(_,i)=>+(50+6*Math.sin(i/15)+Math.random()).toFixed(1))},radioid:{enabled:true,url:'https://radioid.net/static/user.csv',refresh_hours:24,count:287412,updated:now()-7200,status:'lista'},uptime:now()-3600*5.3,emergencies:/emerg/.test(location.search)?[{issi:'2140001',kind:'estado',dst:'214',since:now()-42,callsign:'EA0DM1',name:'Operador 1',city:'Córdoba',region:'Andalucía',country:'España',cc:'es',lat:37.8882,lon:-4.7794,pos_t:now()-20}]:[],calls_today:37,sds_today:6,config:CFG,system:{model:'Raspberry Pi 3 Model B Plus Rev 1.3',hostname:'eastation',ip:['10.0.0.20','10.0.0.21'],version:'0.3.0',cpu_pct:23,mem_pct:41,disk_pct:18,temp_c:52.4}};
   const ev=(k,o)=>{const e={t:now(),kind:k,...o};ST.events.unshift(e);ST.events.length=Math.min(ST.events.length,300);

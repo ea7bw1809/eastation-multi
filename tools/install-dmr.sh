@@ -92,7 +92,8 @@ fi
 echo "== Servicios"
 mkdir -p /etc/eastation/dmr /var/lib/eastation /run/eastation
 touch /var/lib/eastation/DMRIds.dat /var/lib/eastation/NXDN.csv
-for u in eastation-sdrhub eastation-mmdvmiq eastation-mmdvmhost eastation-dmrgw eastation-ysfgw eastation-nxdngw; do
+rm -f /etc/systemd/system/eastation-mmdvmiq.service /etc/systemd/system/eastation-mmdvmhost.service
+for u in eastation-sdrhub eastation-mmdvmiq@ eastation-mmdvmhost@ eastation-dmrgw eastation-ysfgw eastation-nxdngw; do
   install -m 644 "$SRC/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
 install -m 644 "$SRC/systemd/eastation-mmdvm-hosts.service" /etc/systemd/system/
