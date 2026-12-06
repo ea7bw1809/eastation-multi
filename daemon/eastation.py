@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1304,6 +1304,8 @@ def restore_backup(cfg, b, parts, files):
             new[k] = deep_merge(DEFAULT_CFG[k], src[k]) if isinstance(DEFAULT_CFG.get(k), dict) and isinstance(src[k], dict) else src[k]
     if "network" in parts and new.get("profiles") and not any(p.get("id") == new.get("active_profile") for p in new["profiles"]):
         new["active_profile"] = new["profiles"][0]["id"]
+    if new.get("update", {}).get("repo") == "ea7bw1809/eastation":     # copia de EA Station normal
+        new["update"]["repo"] = "ea7bw1809/eastation-multi"
     errs = validate(new)
     if errs: raise ValueError("; ".join(errs))
     out = {}
@@ -1590,7 +1592,20 @@ def render_engine_config(cfg):
     os.chmod(tmp, 0o600); os.replace(tmp, dst)
     return True, dst
 
+def engine_wanted(c):
+    """¿Tiene sentido que corra el motor TETRA? Sin radio (backend None) solo llena el log
+    con miles de avisos "entity Phy not found" por segundo y se come la CPU."""
+    if radio_mode(c) == "dmr": return False
+    mc = c.get("multicell") or {}
+    return bool(c["rf"].get("enabled")) or bool(mc.get("enabled") and any(x.get("enabled", True) for x in mc.get("cells") or []))
+
 def systemctl(action, unit):
+    if CFG and action in ("start", "restart") and unit == CFG.data["engine"]["unit"] and not engine_wanted(CFG.data):
+        _systemctl("stop", unit)
+        return True, "Radio TETRA desactivada: la BTS queda parada (actívala en Radio)"
+    return _systemctl(action, unit)
+
+def _systemctl(action, unit):
     try:
         r = subprocess.run(["systemctl", action, unit], capture_output=True, text=True, timeout=20)
         return r.returncode == 0, (r.stdout + r.stderr).strip()
@@ -3312,6 +3327,8 @@ def main():
     # quien venga de EA Station normal sigue actualizándose desde EA Station Multi
     if cfg.data["update"].get("repo") == "ea7bw1809/eastation":
         cfg.data["update"]["repo"] = "ea7bw1809/eastation-multi"; cfg._dirty = True
+    if not a.demo and not engine_wanted(cfg.data) and engine_status(cfg.data["engine"]["unit"]) == "active":
+        _systemctl("stop", cfg.data["engine"]["unit"])      # systemd la arranca al encender aunque no haya radio
     DMRINST = DmrInstaller(cfg)
     RID = RadioID(cfg, os.path.join(a.data, "radioid.sqlite"))
     if not a.demo: threading.Thread(target=RID.loop, daemon=True).start()
