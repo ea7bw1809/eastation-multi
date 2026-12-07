@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.6"
+VERSION = "0.3.7"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2155,7 +2155,7 @@ def dmr_files(c, mode):
                 ("Description", "EA Station Multi")]
     if mm["ysf"] and "ysf" in carrier:
         y = d.get("ysf") or {}
-        net = [("InactivityTimeout", int(y.get("inactivity_min") or 10)), ("Reconnect", 1), ("Revert", bool(y.get("revert"))), ("Debug", 0)]
+        net = [("InactivityTimeout", int(y["inactivity_min"]) if str(y.get("inactivity_min", "")).strip() else 10), ("Reconnect", 1), ("Revert", bool(y.get("revert"))), ("Debug", 0)]
         if str(y.get("startup") or "").strip(): net.insert(0, ("Startup", ysf_startup_name(y["startup"])))
         files["ysfgateway.ini"] = _ini([
             ("General", [("Callsign", cs), ("Suffix", "RPT"), ("Id", did), ("RptAddress", "127.0.0.1"), ("RptPort", 3200),

@@ -583,7 +583,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <div class="mmsec" id="secYsf"><h3>YSF / C4FM</h3><div class="form chf" style="margin-bottom:10px"><label>TX YSF (MHz)<input id="cfYSFTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX YSF (MHz)<input id="cfYSFRx" type="number" step="0.0125" inputmode="decimal"></label></div>
         <div class="form">
           <label>Reflector al arrancar<input id="yStart" list="ysfList" autocomplete="off" placeholder="Escribe para buscar: ADER, EUROPE…"><datalist id="ysfList"></datalist><span class="hint" id="yStartH">Elige de la lista (escribe para filtrar) o pon una sala FCS. Vacío = ninguno</span></label>
-          <label>Desconectar tras (min)<input id="yInact" type="number" min="0" max="600"><span class="hint">Sin actividad en RF. 0 = nunca</span></label>
+          <label>Desconectar tras (min)<input id="yInact" type="number" min="0" max="600"><span class="hint">Solo cuenta cuando hablas tú por RF: escuchar el reflector no reinicia el contador. 0 = nunca</span></label>
         </div>
         <label class="sw" style="margin-top:8px"><input type="checkbox" id="yRev"><span>Volver al reflector de arranque tras ese tiempo</span></label>
         <label class="sw"><input type="checkbox" id="yWx"><span>Pasar los comandos Wires-X al reflector</span></label>
