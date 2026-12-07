@@ -12,12 +12,12 @@ EA Station - daemon de control para estación base TETRA
 Solo usa la librería estándar de Python (nada que instalar).
 Modo demo:  python3 eastation.py --demo --port 8080 --web ../web
 """
-import argparse, base64, hashlib, json, os, random, re, shutil, subprocess
+import argparse, base64, hashlib, json, math, os, random, re, shutil, subprocess
 import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.9"
+VERSION = "0.4.0"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2462,6 +2462,7 @@ class DmrListener:
                 dg = y.get("dg-id"); refl = str(y.get("reflector") or "").strip()
                 S.mm_start("ysf", cs, refl or (f"DG-ID {dg}" if dg not in (None, "") else "YSF"), src, "ysf", callsign=cs.split("-")[0].split("/")[0])
             elif act in ("end", "lost", "rejected", "timeout"):
+                if src == "rf" and y.get("ber") is not None: LAST_RF["ysf"] = {"cs": cs, "ber": y.get("ber"), "t": time.time()}
                 S.mm_end("ysf")
             return
         n = m.get("NXDN")
@@ -2472,6 +2473,7 @@ class DmrListener:
                 dst = str(n.get("dst_id") or "?") if n.get("group") == "yes" else "PC " + str(n.get("dst_id") or "?")
                 S.mm_start("nxdn", n["src_id"], dst, src, "nxdn", callsign=cs)
             elif act in ("end", "lost", "rejected", "timeout"):
+                if src == "rf" and n.get("ber") is not None: LAST_RF["nxdn"] = {"cs": str(n.get("src_id") or ""), "ber": n.get("ber"), "t": time.time()}
                 S.mm_end("nxdn")
             return
         d = m.get("DMR")
@@ -2482,10 +2484,51 @@ class DmrListener:
         if act in ("start", "late_entry") and d.get("src_id"):
             S.dmr_start(slot, d["src_id"], d.get("dst_id"), d.get("group") == "yes", src)
         elif act in ("end", "lost", "timeout"):
+            if src == "rf" and d.get("ber") is not None: LAST_RF["dmr"] = {"cs": str(d.get("src_id") or ""), "ber": d.get("ber"), "t": time.time()}
             S.dmr_end(slot, d.get("ber"))
 
 DMRL = None
 CFG = None
+LAST_RF = {}        # último paso por RF de cada modo: {"dmr"|"ysf"|"nxdn": {"cs", "ber", "t"}}
+HUB_SPEC = "/run/eastation/sdrhub-spec.json"
+GOOD_BAND = 150_000  # a más de esto del centro el canal está en el borde de la banda del SXceiver
+
+def rf_channels(c, demo=False):
+    """Canales repartidos en el SXceiver con su posición en la banda, nivel y espectro (para «RF en directo»)."""
+    mode = radio_mode(c); insts = mm_instances(c, mode) if mode != "tetra" else []
+    hub = mode != "tetra" and uses_hub(c, mode)
+    out = {"mode": mode, "layout": mm_layout(c), "hub": bool(hub), "band": HUB_BAND, "good": GOOD_BAND}
+    if not hub and not demo: return out
+    crx, ctx = hub_centers(c, mode, insts) if insts else (0, 0)
+    st, spec = {}, None
+    try:
+        with open(HUB_STATUS) as f: st = json.load(f)
+    except Exception: pass
+    try:
+        if time.time() - os.path.getmtime(HUB_SPEC) < 5:
+            with open(HUB_SPEC) as f: spec = json.load(f)
+    except Exception: pass
+    lv = {x.get("name"): x for x in st.get("channels") or []}
+    chans = []
+    if mode == "both": chans.append({"name": "tetra", "label": "TETRA", "tx": ctx, "rx": crx, "level_dbfs": None, "on_air": True})
+    for i in insts:
+        h = lv.get(i["name"]) or {}; last = LAST_RF.get(i["name"])
+        chans.append({"name": i["name"], "label": MODE_LABEL.get(i["name"], "MMDVM"), "tx": i["tx"], "rx": i["rx"],
+                      "level_dbfs": h.get("level_dbfs"), "on_air": bool(h.get("tx")),
+                      "last": last if last and time.time() - last["t"] < 3600 else None})
+    out.update(center_tx=ctx, center_rx=crx, fs=st.get("fs") or HUB_FS, channels=chans,
+               tx_late=st.get("tx_late"), spectrum=spec)
+    if demo and not insts:
+        out.update(hub=True, center_tx=438250000, center_rx=430650000, fs=HUB_FS, spectrum=None,
+                   channels=[{"name": "dmr", "label": "DMR", "tx": 438200000, "rx": 430600000, "level_dbfs": -71.0, "on_air": False,
+                              "last": {"cs": "EA0DM2", "ber": 0.4, "t": time.time()}},
+                             {"name": "ysf", "label": "YSF", "tx": 438300000, "rx": 430700000, "level_dbfs": -74.0, "on_air": True,
+                              "last": {"cs": "F0DM1", "ber": 0.6, "t": time.time()}}])
+        def fake(offs, peak):
+            return [round(-112 + random.uniform(-2, 2) + sum(peak * math.exp(-(((-300 + (i + .5) * 600 / 256) - o) / 5.5) ** 4 / 2.2)
+                                                             for o in offs), 1) for i in range(256)]
+        out["spectrum"] = {"tx": fake([-50, 50], 82), "rx": fake([-50, 50], 40)}
+    return out
 
 ENG = None
 
@@ -2931,6 +2974,8 @@ class Handler(BaseHTTPRequestHandler):
                 "simultaneous": {"ok": True, "model": "demo"}, "install": None, "slots": {}}
             st["errors"] = dmr_errors(self.cfg.data)
             return self._send(200, st)
+        if p == "/api/rf/channels":
+            return self._send(200, rf_channels(self.cfg.data, self.demo))
         if p == "/api/dmr/nxdn-reflectors":
             return self._send(200, {"reflectors": nxdn_reflectors(self.demo)})
         if p == "/api/dmr/ysf-reflectors":

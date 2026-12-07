@@ -67,6 +67,7 @@ public:
     int control_delay() const { return auto_delay; }
     bool tx_active() const { return tx_on; }
     int rssi() const { return last_rssi; }
+    float level_dbfs() const { return last_dbfs; }
     long packets() const { return pkts; }
     bool modem_seen() const { return seen; }
 
@@ -150,6 +151,7 @@ private:
         d *= float(4096.0 / M_PI);
         float p = 100000000.0f * std::norm(y);
         rssi_acc += p > 65535.0f ? 65535.0f : p;
+        pw_acc += double(std::norm(y));
         uint8_t ctl = ctl_delay.front();
         ctl_delay.pop_front();
         pkt_ctl[npkt] = ctl;
@@ -163,6 +165,8 @@ private:
         uint32_t rssi = uint32_t(rssi_acc / PKT_SAMPLES);
         last_rssi = int(rssi);
         rssi_acc = 0;
+        last_dbfs = float(10.0 * std::log10(pw_acc / PKT_SAMPLES + 1e-15));
+        pw_acc = 0;
         std::memcpy(buf, &n, 4);
         std::memcpy(buf + 4, &rssi, 4);
         std::memcpy(buf + 8, pkt_ctl, PKT_SAMPLES);
@@ -206,6 +210,8 @@ private:
     int16_t pkt_smp[PKT_SAMPLES];
     unsigned npkt = 0;
     double rssi_acc = 0;
+    double pw_acc = 0;
+    float last_dbfs = -150.0f;
     int last_rssi = 0;
     long pkts = 0;
     bool seen = false;

@@ -33,6 +33,10 @@ header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px
 .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .dot.ok{background:var(--ok);box-shadow:0 0 10px var(--ok)}
 .dot.bad{background:var(--bad);box-shadow:0 0 10px var(--bad)}
+.rfsp{background:#050b19;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:8px}
+.rfleg{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0 4px;font-size:12px;color:var(--mut,#8aa0c8)}
+.rftb{width:100%;margin-top:10px;font-size:13px;border-collapse:collapse}.rftb th{text-align:left;color:var(--mut,#8aa0c8);font-weight:500;padding:6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}.rftb td{padding:8px 6px;border-top:1px solid rgba(255,255,255,.06)}
+.ztag{border:1px solid;border-radius:6px;padding:1px 7px;font-size:11px}
 .alertbad{border:1px solid var(--bad);background:rgba(255,92,122,.12);color:var(--bad);padding:10px 12px;border-radius:10px;margin-top:10px;font-size:13px;line-height:1.5}
 .dot.warn{background:var(--warn);box-shadow:0 0 10px var(--warn)}
 .chip.demo{color:var(--warn);border-color:rgba(255,181,71,.35)}
@@ -571,6 +575,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <label class="sw"><input type="checkbox" id="dS1"><span>Slot 1 hacia la red</span></label>
       <label class="sw"><input type="checkbox" id="dS2"><span>Slot 2 hacia la red</span></label>
       <div class="hint" id="dBand" style="margin-top:8px"></div>
+      <div class="alertbad" id="dEdge" hidden style="border-color:var(--warn);color:var(--warn);background:rgba(255,181,71,.1)"></div>
       <div class="alertbad" id="dBandWarn" hidden><b>⚠ Estas frecuencias no caben en el SXceiver.</b> <span>No se aplicarán: los canales seguirán con la configuración anterior. Acerca los canales (máximo 504 kHz entre el primero y el último, mínimo 25 kHz entre cada dos).</span></div>
       <div class="mmsec" id="secDmr"><h3>DMR</h3><div class="form chf" style="margin-bottom:10px"><label>TX DMR (MHz)<input id="cfDMRTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX DMR (MHz)<input id="cfDMRRx" type="number" step="0.0125" inputmode="decimal"></label></div>
       <div class="form">
@@ -645,6 +650,16 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
 
 <!-- RF EN DIRECTO -->
 <section class="view" id="v-rf">
+  <div class="card" id="rfCh" style="margin-bottom:18px" hidden><h3>Canales en el SXceiver <span class="r hint" id="rfChSub"></span></h3>
+    <div class="grid g4 rfk" id="rfChK"></div>
+    <div class="grid g2" style="margin-top:14px">
+      <div><div class="hint" style="margin-bottom:6px">Espectro TX (lo que emite la estación)</div><div class="rfsp" id="rfSpTx"></div></div>
+      <div><div class="hint" style="margin-bottom:6px">Espectro RX (lo que recibe)</div><div class="rfsp" id="rfSpRx"></div></div>
+    </div>
+    <div class="rfleg"><span><b style="color:var(--acc)">■</b> zona buena ±150 kHz</span><span><b style="color:var(--warn)">■</b> borde 150-252 kHz</span><span><b style="color:var(--bad)">■</b> fuera de banda</span></div>
+    <div style="overflow-x:auto"><table class="rftb"><thead><tr><th>Canal</th><th>TX (MHz)</th><th>RX (MHz)</th><th>Desde el centro</th><th>Posición</th><th>Señal RX</th></tr></thead><tbody id="rfChT"></tbody></table></div>
+    <div id="rfChW"></div>
+  </div>
   <div class="card" id="rfLive"><h3>Señal TX en directo <span class="r hint" id="rfLink"></span></h3>
     <div class="grid g4 rfk">
       <div class="kpi"><div class="l">Frecuencia central</div><div class="v sm" id="rfCf">—</div></div>
@@ -1148,12 +1163,14 @@ function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='bo
     let ctx,crx;if(both){ctx=dl;crx=ul}else if(ch.length){const mid=a=>(Math.min(...a)+Math.max(...a))/2;ctx=mid(ch.map(x=>x.tx));crx=mid(ch.map(x=>x.rx))}
     const ok=(f,c0)=>Math.abs(f-c0)<=252000,sep=ch.every((a,i)=>ch.every((b,j)=>i>=j||(Math.abs(a.tx-b.tx)>=25000&&Math.abs(a.rx-b.rx)>=25000)));
     const span=a=>a.length?(Math.max(...a)-Math.min(...a))/1000:0;
+    const edge=ch.length&&!both?ch.filter(x=>!isNaN(x.tx)&&(Math.abs(x.tx-ctx)>150000||Math.abs(x.rx-crx)>150000)&&ok(x.tx,ctx)&&ok(x.rx,crx)):[];
+    $('#dEdge').hidden=!edge.length;if(edge.length)$('#dEdge').textContent='⚠ '+edge.map(x=>x.M).join(', ')+' '+TR('queda en el borde de la banda del SXceiver (a más de 150 kHz del centro): cabe, pero puede tener cortes. Acerca los canales entre sí.');
     window.BAND_BAD=!!ch.length&&(!sep||ch.some(x=>isNaN(x.tx)||isNaN(x.rx)||!ok(x.tx,ctx)||!ok(x.rx,crx)));$('#dBandWarn').hidden=!window.BAND_BAD;
     $('#dBand').innerHTML=ch.length?`${both?'Con TETRA: cada canal a menos de 252 kHz de TETRA ('+mhz(dl)+' / '+mhz(ul)+' MHz) y a 25 kHz o más de ella.':'Todos los canales tienen que caber en 504 kHz (TX entre sí y RX entre sí).'} `+
       ch.map(x=>`${x.M} ${isNaN(x.tx)?'—':mhz(x.tx)}/${isNaN(x.rx)?'—':mhz(x.rx)} ${(!isNaN(x.tx)&&ok(x.tx,ctx)&&ok(x.rx,crx))?'✓':'<b style="color:var(--bad)">✗</b>'}`).join(' · ')+
       `<br>Ocupación: TX ${span(ch.map(x=>x.tx)).toFixed(0)} kHz, RX ${span(ch.map(x=>x.rx)).toFixed(0)} kHz${sep?'':' · <b style="color:var(--bad)">separa los canales al menos 25 kHz</b>'}`:'';
     return}
-  window.BAND_BAD=false;$('#dBandWarn').hidden=true;
+  window.BAND_BAD=false;$('#dBandWarn').hidden=true;$('#dEdge').hidden=true;
   $('#dDup').disabled=both;if(both)$('#dDup').checked=true;
   const dup=$('#dDup').checked;$('#dRx').disabled=!dup;if(!dup)$('#dRx').value=$('#dTx').value;
   $('#dDupHint').textContent=both?'Con TETRA + MMDVM siempre dúplex: los walkies van en modo repetidor':'Apagado = hotspot simplex en una frecuencia (slot 2)';
@@ -1516,6 +1533,42 @@ function renderFields(sel,pre,obj,defs){$(sel).innerHTML=defs.map(([k,l,t,h,mn,m
   const inp=t==='text'||t==='pass'?`<input id="${id}" ${t==='pass'?'type="password" autocomplete="new-password"':''} spellcheck="false" value="${esc(v??'')}">`:`<span class="unit"><input id="${id}" type="number" ${t==='dec'||t==='°'?'step="any" inputmode="decimal"':'inputmode="numeric"'} ${mn!=null?`min="${mn}"`:''} ${mx!=null?`max="${mx}"`:''} value="${esc(v??'')}">${t!=='num'&&t!=='dec'?`<i>${t}</i>`:''}</span>`;
   return `<div class="fld"><span class="t">${l}</span>${inp}${h?`<span class="h">${h}</span>`:''}</div>`}).join('')}
 function readFields(pre,defs){const o={};defs.forEach(([k,l,t])=>{const e=$('#x_'+pre+'_'+k);o[k]=t==='bool'?e.checked:t==='text'||t==='pass'?e.value.trim():+e.value});return o}
+/* ---------- Canales en el SXceiver ---------- */
+const RFCOL={tetra:'#ffb547',dmr:'#2ee6c5',ysf:'#a98bff',nxdn:'#ff8fb1',main:'#3b8bff'};
+function rfSpec(el,chans,key,cen,fs,spec,band,good){
+  const W=640,X0=40,X1=620,Y0=22,Y1=172,half=fs/2000,x=o=>X0+(o+half)/(2*half)*(X1-X0);
+  const z=(a,b,c)=>`<rect x="${x(a)}" y="${Y0}" width="${x(b)-x(a)}" height="${Y1-Y0}" fill="${c}"/>`;
+  const B=band/1000,G=good/1000;let s=`<svg viewBox="0 0 ${W} 215" width="100%" role="img" aria-label="${TR('Espectro')}">`;
+  s+=z(-half,-B,'rgba(255,92,122,.13)')+z(B,half,'rgba(255,92,122,.13)')+z(-B,-G,'rgba(255,181,71,.13)')+z(G,B,'rgba(255,181,71,.13)')+z(-G,G,'rgba(46,230,197,.07)');
+  for(let g=-300;g<=300;g+=50)s+=`<line x1="${x(g)}" y1="${Y0}" x2="${x(g)}" y2="${Y1}" stroke="rgba(255,255,255,.05)"/>`;
+  if(spec&&spec.length){const lo=Math.min(...spec),hi=Math.max(...spec),top=Math.max(hi+5,lo+45),bot=lo-5,y=v=>Y0+(top-v)/(top-bot)*(Y1-Y0);
+    s+=`<polyline fill="none" stroke="#3b8bff" stroke-width="1.3" points="${spec.map((v,i)=>x(-half+(i+.5)*2*half/spec.length).toFixed(1)+','+y(v).toFixed(1)).join(' ')}"/>`;
+    s+=`<text x="${X0-6}" y="${Y0+8}" text-anchor="end" font-size="10" fill="#8aa0c8">${Math.round(top)}</text><text x="${X0-6}" y="${Y1}" text-anchor="end" font-size="10" fill="#8aa0c8">${Math.round(bot)}</text>`}
+  else s+=`<text x="${x(0)}" y="${(Y0+Y1)/2}" text-anchor="middle" font-size="12" fill="#8aa0c8">${TR('Sin espectro: pulsa «Reinstalar / actualizar MMDVM» para tenerlo')}</text>`;
+  chans.forEach(c=>{const o=(c[key]-cen)/1000,cx=x(o),col=RFCOL[c.name]||'#3b8bff';
+    s+=`<rect x="${x(o-6.25)}" y="${Y0}" width="${x(6.25)-x(-6.25)}" height="${Y1-Y0}" fill="${col}" opacity=".12"/><line x1="${cx}" y1="${Y0}" x2="${cx}" y2="${Y1}" stroke="${col}" stroke-dasharray="3 3"/>`+
+      `<rect x="${cx-34}" y="4" width="68" height="16" rx="8" fill="${col}"/><text x="${cx}" y="15.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#05111f">${c.label}</text>`});
+  s+=`<line x1="${x(0)}" y1="${Y0}" x2="${x(0)}" y2="${Y1}" stroke="rgba(255,255,255,.35)"/>`;
+  [-300,-250,-150,0,150,250,300].forEach(o=>{if(Math.abs(o)<=half)s+=`<text x="${x(o)}" y="188" text-anchor="middle" font-size="10" fill="#8aa0c8">${o===0?(cen/1e6).toFixed(4):(o>0?'+':'')+o}</text>`});
+  s+=`<text x="${x(0)}" y="205" text-anchor="middle" font-size="10" fill="#8aa0c8">${TR('kHz desde el centro · dBFS')}</text></svg>`;el.innerHTML=s}
+async function rfChLoad(){
+  let j;try{j=await(await fetch('api/rf/channels')).json()}catch(e){return}
+  const card=$('#rfCh');if(!j.hub||!j.channels||!j.channels.length){card.hidden=true;return}card.hidden=false;
+  const m=v=>(v/1e6).toFixed(4),ch=j.channels,mm=ch.filter(c=>c.name!=='tetra');
+  const occ=mm.length?(Math.max(...mm.map(c=>c.tx))-Math.min(...mm.map(c=>c.tx)))/1000:0;
+  $('#rfChSub').textContent=(j.mode==='both'?'TETRA + MMDVM':TR('Cada modo en su frecuencia'))+' · '+Math.round((j.fs||600000)/1000)+' kS/s';
+  const kp=(l,v)=>`<div class="kpi"><div class="l">${TR(l)}</div><div class="v sm">${v}</div></div>`;
+  $('#rfChK').innerHTML=kp('Centro TX',m(j.center_tx)+' MHz')+kp('Centro RX',m(j.center_rx)+' MHz')+kp('Ocupación',occ.toFixed(0)+' '+TR('kHz de 504'))+kp('Canales',ch.length+' · '+ch.map(c=>c.label).join(' + '));
+  const sp=j.spectrum||{};rfSpec($('#rfSpTx'),ch,'tx',j.center_tx,j.fs||600000,sp.tx,j.band,j.good);rfSpec($('#rfSpRx'),ch,'rx',j.center_rx,j.fs||600000,sp.rx,j.band,j.good);
+  let worst=null;const esc=t=>String(t).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+  $('#rfChT').innerHTML=ch.map(c=>{const o=(c.tx-j.center_tx)/1000,ab=Math.max(Math.abs(o),Math.abs((c.rx-j.center_rx)/1000));
+    const z=c.name==='tetra'?['acc','centro']:ab<=j.good/1000?['ok','zona buena']:ab<=j.band/1000?['warn','borde']:['bad','fuera'];
+    if(c.name!=='tetra'&&ab>j.good/1000&&(!worst||ab>worst.ab))worst={c,ab};
+    const lv=c.level_dbfs==null?'—':c.level_dbfs.toFixed(0)+' dBFS',last=c.last?` · ${esc(c.last.cs)} BER ${Number(c.last.ber).toFixed(1)} %`:'';
+    return `<tr><td><b style="color:${RFCOL[c.name]||'#3b8bff'}">●</b> ${esc(c.label)}${c.on_air?' <span class="ztag" style="color:var(--bad)">TX</span>':''}</td><td>${m(c.tx)}</td><td>${m(c.rx)}</td><td>${o>0?'+':''}${o.toFixed(0)} kHz</td><td><span class="ztag" style="color:var(--${z[0]})">${TR(z[1])}</span></td><td>${lv}${last}</td></tr>`}).join('');
+  $('#rfChW').innerHTML=worst?`<div class="alertbad" style="border-color:var(--warn);color:var(--warn);background:rgba(255,181,71,.1)"><b>⚠ ${esc(worst.c.label)} ${TR('está a')} ${worst.ab.toFixed(0)} kHz ${TR('del centro, en el borde de la banda del SXceiver.')}</b> ${TR('Puede llegar con menos señal y con cortes: acerca los canales entre sí (Modo y DMR).')}</div>`:''}
+setInterval(()=>{if(location.hash==='#rf'&&document.visibilityState==='visible')rfChLoad()},2000);
+window.addEventListener('hashchange',()=>{if(location.hash==='#rf')rfChLoad()});
 /* ---------- RF en directo ---------- */
 const VIR=[[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];
 function vir(t){t=Math.max(0,Math.min(1,t));const x=t*4,i=Math.min(3,Math.floor(x)),f=x-i,a=VIR[i],b=VIR[i+1];return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f]}

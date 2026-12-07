@@ -27,6 +27,72 @@ inline std::vector<float> lowpass(int ntaps, double fc, double fs) {
     return h;
 }
 
+// Espectro de potencia promediado (FFT radix-2 con ventana de Hann), en dBFS y centrado (fftshift).
+class Spectrum {
+public:
+    explicit Spectrum(size_t n = 512) : N(n), win(n), acc(n, 0.0), buf(n) {
+        double sw = 0;
+        for (size_t i = 0; i < N; i++) {
+            win[i] = float(0.5 - 0.5 * std::cos(2 * M_PI * i / N));
+            sw += win[i];
+        }
+        norm = 1.0 / (sw * sw);
+    }
+    size_t size() const { return N; }
+    // usa las primeras N muestras de x (si hay)
+    void add(const cf* x, size_t len) {
+        if (len < N) return;
+        for (size_t i = 0; i < N; i++) buf[i] = x[i] * win[i];
+        fft(buf);
+        for (size_t i = 0; i < N; i++) acc[i] += double(std::norm(buf[i]));
+        count++;
+    }
+    // vuelca 'bins' valores en dBFS (de -fs/2 a +fs/2) y reinicia la media
+    bool take(std::vector<float>& out, size_t bins) {
+        if (!count) return false;
+        out.assign(bins, 0.0f);
+        const size_t per = N / bins;
+        for (size_t b = 0; b < bins; b++) {
+            double s = 0;
+            for (size_t k = 0; k < per; k++) s += acc[(b * per + k + N / 2) % N];
+            out[b] = float(10.0 * std::log10(s / per / count * norm + 1e-15));
+        }
+        std::fill(acc.begin(), acc.end(), 0.0);
+        count = 0;
+        return true;
+    }
+
+private:
+    static void fft(std::vector<cf>& a) {
+        const size_t n = a.size();
+        for (size_t i = 1, j = 0; i < n; i++) {
+            size_t bit = n >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) std::swap(a[i], a[j]);
+        }
+        for (size_t len = 2; len <= n; len <<= 1) {
+            const double ang = -2 * M_PI / double(len);
+            const cf wl(float(std::cos(ang)), float(std::sin(ang)));
+            for (size_t i = 0; i < n; i += len) {
+                cf w(1, 0);
+                for (size_t k = 0; k < len / 2; k++) {
+                    cf u = a[i + k], v = a[i + k + len / 2] * w;
+                    a[i + k] = u + v;
+                    a[i + k + len / 2] = u - v;
+                    w *= wl;
+                }
+            }
+        }
+    }
+    size_t N;
+    std::vector<float> win;
+    std::vector<double> acc;
+    std::vector<cf> buf;
+    double norm = 1;
+    long count = 0;
+};
+
 // Diezmador FIR: entra una muestra, sale una de cada M.
 class FirDecim {
 public:

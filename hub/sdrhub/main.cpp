@@ -104,6 +104,24 @@ struct Chan {
     std::unique_ptr<DmrChannel> ch;
 };
 
+// espectro de toda la banda del SXceiver (RX y TX) para el panel: /run/eastation/sdrhub-spec.json
+static void write_spectrum(const std::string& path, Spectrum& rx, Spectrum& tx, double fs, double rxf, double txf) {
+    if (path.empty()) return;
+    std::vector<float> r, t;
+    const bool hr = rx.take(r, 256), ht = tx.take(t, 256);
+    if (!hr && !ht) return;
+    std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "w");
+    if (!f) return;
+    fprintf(f, "{\"fs\":%.0f,\"rx_freq\":%.0f,\"tx_freq\":%.0f,\"rx\":[", fs, rxf, txf);
+    for (size_t i = 0; i < r.size(); i++) fprintf(f, "%s%.1f", i ? "," : "", double(r[i]));
+    fprintf(f, "],\"tx\":[");
+    for (size_t i = 0; i < t.size(); i++) fprintf(f, "%s%.1f", i ? "," : "", double(t[i]));
+    fprintf(f, "]}\n");
+    fclose(f);
+    rename(tmp.c_str(), path.c_str());
+}
+
 static void write_status(const std::string& path, const Shm* shm, const std::vector<Chan>& chans, double fs,
                          int64_t t_start, bool tetra_on) {
     if (path.empty()) return;
@@ -123,9 +141,9 @@ static void write_status(const std::string& path, const Shm* shm, const std::vec
     fprintf(f, ",\"channels\":[");
     for (size_t i = 0; i < chans.size(); i++) {
         const DmrChannel* d = chans[i].ch.get();
-        fprintf(f, "%s{\"name\":\"%s\",\"modem\":%s,\"tx\":%s,\"rssi\":%d,\"packets\":%ld,\"control_delay\":%d}",
+        fprintf(f, "%s{\"name\":\"%s\",\"modem\":%s,\"tx\":%s,\"rssi\":%d,\"level_dbfs\":%.1f,\"packets\":%ld,\"control_delay\":%d}",
                 i ? "," : "", chans[i].name.c_str(), d->modem_seen() ? "true" : "false", d->tx_active() ? "true" : "false",
-                d->rssi(), d->packets(), d->control_delay());
+                d->rssi(), double(d->level_dbfs()), d->packets(), d->control_delay());
     }
     fprintf(f, "]");
     // compatibilidad: el primer canal también como "dmr"
@@ -162,6 +180,7 @@ int main(int argc, char** argv) {
     const float tetra_level = float(ini.d("tetra.level", 1.0));
     const bool tetra_on = ini.i("tetra.enabled", 1) != 0;
     const std::string status_path = ini.s("hub.status", "/run/eastation/sdrhub.json");
+    const std::string spec_path = ini.s("hub.spectrum", "/run/eastation/sdrhub-spec.json");
 
     if (rx_freq <= 0 || tx_freq <= 0) {
         fprintf(stderr, "ea-sdrhub: faltan las frecuencias rx_freq/tx_freq en [sdr]\n");
@@ -281,6 +300,8 @@ int main(int argc, char** argv) {
     const int64_t t_start = now_ns();
     int64_t next_status = 0;
     int consecutive_errors = 0;
+    Spectrum spec_rx(512), spec_tx(512);
+    long blocks_seen = 0;
 
     while (!g_stop) {
         shm->hub_heartbeat_ns.store(now_ns());
@@ -339,6 +360,8 @@ int main(int argc, char** argv) {
         shm->rx_count.store(rx_count, std::memory_order_release);
 
         for (auto& c : chans) c.ch->rx_block(rxbuf.data(), size_t(n));
+        const bool spec_now = (++blocks_seen % 8) == 0;      // ~80 FFT por segundo: poca CPU
+        if (spec_now) spec_rx.add(rxbuf.data(), size_t(n));
 
         // TX: siempre "lead" muestras por delante de lo recibido
         if (tx_commit < rx_count) {
@@ -359,6 +382,7 @@ int main(int argc, char** argv) {
                 float m = std::abs(v);
                 if (m > 1.0f) v /= m;
             }
+            if (spec_now) spec_tx.add(txbuf.data(), block);
             int tflags = have_base ? SOAPY_SDR_HAS_TIME : 0;
             long long when = SoapySDR::ticksToTimeNs(tx_commit + base, shm->fs);
             size_t done = 0;
@@ -380,6 +404,7 @@ int main(int argc, char** argv) {
         if (now >= next_status) {
             next_status = now + 1000000000LL;
             write_status(status_path, shm, chans, shm->fs, t_start, tetra_on);
+            write_spectrum(spec_path, spec_rx, spec_tx, shm->fs, rx_freq, tx_freq);
         }
     }
 
@@ -393,5 +418,6 @@ int main(int argc, char** argv) {
     munmap(shm, sizeof(Shm));
     shm_unlink(SHM_NAME);
     if (!status_path.empty()) unlink(status_path.c_str());
+    if (!spec_path.empty()) unlink(spec_path.c_str());
     return 0;
 }
