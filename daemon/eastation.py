@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.7"
+VERSION = "0.3.8"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -881,7 +881,7 @@ DEFAULT_CFG = {
     # DMR con el SXceiver (MMDVM-IQ + MMDVM-Host + DMRGateway)
     "dmr": {"dmr_id": "", "suffix": "", "callsign": "", "tx_freq_hz": 438200000, "rx_freq_hz": 438200000,
             "duplex": False, "colour_code": 1, "slot1": True, "slot2": True, "cw_id": False,
-            "network": {"name": "BrandMeister", "host": "", "port": 62031, "password": ""},
+            "network": {"name": "BrandMeister", "host": "", "port": 62031, "password": "", "bm_api_key": ""},
             "rx_gain": 50, "tx_gain": 30, "tx_invert": True, "rx_invert": False, "rx_level": 50, "tx_level": 50,
             "rx_offset": 0, "tx_offset": 0,
             # modos de MMDVM-Host (cambia solo al modo de quien habla, como Pi-Star)
@@ -1227,6 +1227,7 @@ class Config:
             if sv.get(sec, {}).get(k): sv[sec][k] = MASK
         d.pop("engine_dash", None)
         if d.get("dmr", {}).get("network", {}).get("password"): d["dmr"]["network"]["password"] = MASK
+        if d.get("dmr", {}).get("network", {}).get("bm_api_key"): d["dmr"]["network"]["bm_api_key"] = MASK
         return d
 
 # ------------------------------------------------------ copia de seguridad
@@ -1685,6 +1686,43 @@ def ysf_startup_name(v):
     for r in ysf_reflectors():
         if r["id"] == want: return r["name"]
     return v
+
+BM_API2 = "https://api.brandmeister.network/v2/device/"
+
+def bm_device_id(c):
+    d = c["dmr"]; did = str(d.get("dmr_id") or "").strip(); suf = str(d.get("suffix") or "").strip()
+    return did + suf if suf else did
+
+def bm_call(c, method, path, body=None, auth=False):
+    """API v2 de BrandMeister para los TG estáticos del hotspot (con la API key de SelfCare → Profile)."""
+    import urllib.request, urllib.error
+    dev = bm_device_id(c)
+    if not dev.isdigit(): raise ValueError("Falta el DMR ID")
+    h = {"Accept": "application/json", "User-Agent": "EAStationMulti/" + VERSION}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode(); h["Content-Type"] = "application/json"
+    if auth:
+        key = (c["dmr"].get("network") or {}).get("bm_api_key") or ""
+        if not key: raise ValueError("Falta la API key de BrandMeister")
+        h["Authorization"] = "Bearer " + key
+    req = urllib.request.Request(BM_API2 + dev + path, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            raw = r.read().decode() or "null"
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403): raise ValueError("BrandMeister rechaza la API key (o el hotspot no es de tu cuenta)")
+        if e.code == 404: raise ValueError("BrandMeister no conoce el hotspot " + dev + " (¿está conectado alguna vez?)")
+        raise ValueError(f"BrandMeister respondió {e.code}")
+    try: return json.loads(raw)
+    except ValueError: return None
+
+def bm_statics(c):
+    out = []
+    for x in bm_call(c, "GET", "/talkgroup") or []:
+        try: out.append({"slot": int(x.get("slot")), "tg": int(x.get("talkgroup"))})
+        except (TypeError, ValueError, AttributeError): continue
+    return sorted(out, key=lambda x: (x["slot"], x["tg"]))
 
 def engine_wanted(c):
     """¿Tiene sentido que corra el motor TETRA? Sin radio (backend None) solo llena el log
@@ -2870,6 +2908,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, st)
         if p == "/api/dmr/ysf-reflectors":
             return self._send(200, {"reflectors": ysf_reflectors(self.demo)})
+        if p == "/api/dmr/bm-static":
+            if self.demo: return self._send(200, {"ok": True, "device": "2147630", "statics": [{"slot": 1, "tg": 214}, {"slot": 2, "tg": 2141}]})
+            try: return self._send(200, {"ok": True, "device": bm_device_id(self.cfg.data), "statics": bm_statics(self.cfg.data)})
+            except Exception as e: return self._send(200, {"ok": False, "error": str(e)[:200]})
         if p == "/api/dmr/masters":
             return self._send(200, {"masters": bm_masters(self.demo)})
         if p == "/api/dmr/log":
@@ -3280,6 +3322,18 @@ class Handler(BaseHTTPRequestHandler):
                 ok, msg = UPD.install(rollback=(act == "rollback"))
                 return self._send(200 if ok else 500, {"ok": ok, "msg": msg})
             return self._send(404, {"error": "acción"})
+        if p == "/api/dmr/bm-static":
+            b = body or {}
+            try:
+                slot = int(b.get("slot")); tg = int(b.get("tg"))
+                if slot not in (0, 1, 2) or not 1 <= tg <= 99999999: raise ValueError("TS o TG no válido")
+                if b.get("action") == "del": bm_call(self.cfg.data, "DELETE", f"/talkgroup/{slot}/{tg}", auth=True)
+                else: bm_call(self.cfg.data, "POST", "/talkgroup", {"slot": slot, "group": tg}, auth=True)
+                S.emit("config", text=f"BrandMeister: TG {tg} {'quitado de' if b.get('action') == 'del' else 'estático en'} TS{slot}")
+                time.sleep(1)
+                return self._send(200, {"ok": True, "statics": bm_statics(self.cfg.data)})
+            except Exception as e:
+                return self._send(200, {"ok": False, "msg": str(e)[:200], "error": str(e)[:200]})
         if p == "/api/dmr/config":
             d = self.cfg.data["dmr"]; b = body or {}
             try:
@@ -3332,6 +3386,7 @@ class Handler(BaseHTTPRequestHandler):
                     if k in nw: d["network"][k] = str(nw[k]).strip()[:80]
                 if str(nw.get("port", "")).strip(): d["network"]["port"] = int(nw["port"])
                 if "password" in nw and nw["password"] != MASK: d["network"]["password"] = str(nw["password"])[:80]
+                if "bm_api_key" in nw and nw["bm_api_key"] != MASK: d["network"]["bm_api_key"] = re.sub(r"\s", "", str(nw["bm_api_key"]))[:2000]
             except (ValueError, TypeError) as e:
                 return self._send(400, {"ok": False, "error": "dato no válido: " + str(e)})
             self.cfg.save()

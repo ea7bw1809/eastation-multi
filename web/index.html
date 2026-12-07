@@ -579,6 +579,18 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
         <label>Servidor (máster)<input id="dNh" placeholder="dirección del máster"><span class="hint">En BrandMeister: el máster de tu país (mira brandmeister.network)</span></label>
         <label>Puerto<input id="dNp" type="number" placeholder="62031"></label>
         <label>Contraseña<input id="dNw" type="password" autocomplete="new-password"><span class="hint">La de hotspot de tu cuenta (en BrandMeister: SelfCare → Hotspot Security)</span></label>
+        <div style="grid-column:1/-1;border-top:1px solid var(--line,#1d2a4a);padding-top:12px;margin-top:4px">
+          <div class="lbl" style="font-size:12px;letter-spacing:.08em;margin-bottom:6px">TG ESTÁTICOS (BRANDMEISTER)</div>
+          <label>API key de BrandMeister<input id="dNk" type="password" autocomplete="off" placeholder="Pega aquí la API key"><span class="hint">Créala en BrandMeister: SelfCare → Profile → API Keys. Se guarda con «Guardar y aplicar».</span></label>
+          <div id="bmList" class="hint" style="margin:10px 0">—</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="bmSlot" style="width:auto"><option value="1">TS1</option><option value="2" selected>TS2</option><option value="0">Simplex (TS0)</option></select>
+            <input id="bmTg" inputmode="numeric" placeholder="TG, p. ej. 214" style="width:150px">
+            <button class="btn" id="bmAdd" type="button">Añadir estático</button>
+            <button class="btn" id="bmRef" type="button">Actualizar lista</button>
+          </div>
+          <span class="hint">Los cambios van directos a BrandMeister. En un hotspot simplex BrandMeister usa TS0; en dúplex, TS1 y TS2.</span>
+        </div>
       </div></div>
       <div class="mmsec" id="secYsf"><h3>YSF / C4FM</h3><div class="form chf" style="margin-bottom:10px"><label>TX YSF (MHz)<input id="cfYSFTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX YSF (MHz)<input id="cfYSFRx" type="number" step="0.0125" inputmode="decimal"></label></div>
         <div class="form">
@@ -1081,6 +1093,22 @@ async function ysfLoad(){
   const v=$('#yStart').value.trim();
   if(/^\d+$/.test(v)){const r=YR.find(x=>x.id===v.padStart(5,'0'));if(r)$('#yStart').value=r.name}
   $('#yStartH').textContent=YR.length?TR('Elige de la lista (escribe para filtrar) o pon una sala FCS. Vacío = ninguno')+' · '+YR.length+' '+TR('reflectores'):TR('Sin lista de reflectores todavía: escribe el nombre (p. ej. ES-ADER) o una sala FCS')}
+function bmDraw(j){const L=$('#bmList');
+  if(!j||!j.ok){L.textContent=TR('No se pudo leer de BrandMeister')+(j&&j.error?': '+j.error:'');return}
+  if(!j.statics.length){L.textContent=TR('Sin TG estáticos en el hotspot')+' '+j.device;return}
+  L.innerHTML='';const by={};j.statics.forEach(x=>(by[x.slot]=by[x.slot]||[]).push(x.tg));
+  Object.keys(by).sort().forEach(sl=>{const row=document.createElement('div');row.style.margin='4px 0';
+    const t=document.createElement('b');t.textContent='TS'+sl+': ';row.appendChild(t);
+    by[sl].forEach(tg=>{const b=document.createElement('button');b.type='button';b.className='btn';b.style.cssText='padding:2px 8px;margin:2px 4px 2px 0;font-size:12px';
+      b.textContent='TG '+tg+' ✕';b.title=TR('Quitar');b.onclick=()=>bmDo('del',+sl,tg);row.appendChild(b)});L.appendChild(row)})}
+async function bmStatic(){$('#bmList').textContent=TR('Leyendo BrandMeister…');try{bmDraw(await(await fetch('api/dmr/bm-static')).json())}catch(e){bmDraw(null)}}
+async function bmDo(action,slot,tg){
+  if(DEMO){toast('Demo: no se cambia BrandMeister');return}
+  if(!AUTH){$('#login').classList.add('on');return}
+  const r=await fetch('api/dmr/bm-static',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Basic '+AUTH},body:JSON.stringify({action,slot,tg})});
+  const j=await r.json().catch(()=>({}));toast(j.ok?'Hecho ✓':'Error: '+(j.msg||r.status));if(j.ok)bmDraw({ok:true,device:'',statics:j.statics})}
+$('#bmAdd').onclick=()=>{const tg=parseInt($('#bmTg').value,10);if(!(tg>0)){toast(TR('Escribe el número de TG'));return}bmDo('add',+$('#bmSlot').value,tg)};
+$('#bmRef').onclick=bmStatic;
 let BM=null;
 async function bmLoad(){
   if(!BM){try{BM=(await(await fetch('api/dmr/masters')).json()).masters||[]}catch(e){BM=[]}}
@@ -1098,7 +1126,7 @@ document.addEventListener('change',e=>{if(e.target&&e.target.id==='dNm'){const v
 function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill._d=1;const d=c.dmr;
   $('#dCs').value=d.callsign||'';$('#dCs').placeholder=c.station.callsign||'';$('#dId').value=d.dmr_id||'';$('#dSuf').value=d.suffix||'';$('#dCc').value=d.colour_code??1;
   $('#dTx').value=mhz(d.tx_freq_hz);$('#dRx').value=mhz(d.rx_freq_hz);$('#dDup').checked=!!d.duplex;$('#dS1').checked=d.slot1!==false;$('#dS2').checked=d.slot2!==false;
-  const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';bmLoad();
+  const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';$('#dNk').value=n.bm_api_key||'';bmLoad();bmStatic();
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
@@ -1136,7 +1164,7 @@ $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId')
   tx_mhz:$('#dTx').value,rx_mhz:$('#dDup').checked?$('#dRx').value:$('#dTx').value,duplex:$('#dDup').checked,slot1:$('#dS1').checked,slot2:$('#dS2').checked,
   rx_gain:$('#dRg').value,tx_gain:$('#dTg').value,rx_level:$('#dRl').value,tx_level:$('#dTl').value,level:$('#dLv').value,tetra_level:$('#dTlv').value,
   control_delay:$('#dCd').value,hub_lead_blocks:$('#dLead').value,tx_invert:$('#dTi').checked,rx_invert:$('#dRi').checked,cw_id:$('#dCw').checked,
-  network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value},
+  network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value,bm_api_key:$('#dNk').value},
   modes:{dmr:$('#mDmr').checked,ysf:$('#mYsf').checked,nxdn:$('#mNxdn').checked},
   ysf:{startup:$('#yStart').value,inactivity_min:$('#yInact').value,revert:$('#yRev').checked,wiresx_passthrough:$('#yWx').checked},
   nxdn:{id:$('#nId').value,ran:$('#nRan').value,static:$('#nStatic').value},layout:MDlay,
