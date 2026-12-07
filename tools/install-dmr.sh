@@ -13,6 +13,11 @@ DEST=/opt/eastation/dmr
 BUILD=/opt/eastation/dmr-build
 G4KLX="${G4KLX:-https://github.com/g4klx}"
 JOBS=$(nproc 2>/dev/null || echo 2)
+# compilar MMDVMHost necesita unos 450 MB por proceso: con 1 GB de RAM, uno solo (si no, el sistema mata la compilación)
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 1024)
+MAXJ=$(( MEM_MB / 450 )); [ "$MAXJ" -lt 1 ] && MAXJ=1
+[ "$JOBS" -gt "$MAXJ" ] && JOBS=$MAXJ
+echo "   compilando con $JOBS proceso(s) (RAM: ${MEM_MB} MB)"
 [ "$(id -u)" = 0 ] || { echo "Ejecuta con sudo"; exit 1; }
 [ -f "$SRC/hub/CMakeLists.txt" ] || { echo "No encuentro hub/ en $SRC"; exit 1; }
 
@@ -62,10 +67,13 @@ cat > "$DEST/update-hosts.sh" <<'EOS'
 #!/bin/sh
 # Actualiza las listas de reflectores YSF/FCS y NXDN (lo lanza un temporizador cada día)
 D=/opt/eastation/dmr
-for f in YSFHosts.json NXDNHosts.json; do
-  curl -fsSL -A "EA Station Multi" -o "$D/$f.tmp" "https://hostfiles.refcheck.radio/$f" && mv "$D/$f.tmp" "$D/$f"
-done
+# misma dirección e identificación que los scripts oficiales de G4KLX (YSFHostsUpdate.sh / NXDNHostsUpdate.sh)
+get() { curl -fsSL -A "$2 - G4KLX" -o "$D/$1.tmp" "https://hostfiles.refcheck.radio/$1" && mv "$D/$1.tmp" "$D/$1"; }
+ok=0
+get YSFHosts.json YSFGateway || ok=1
+get NXDNHosts.json NXDNGateway || ok=1
 rm -f "$D"/*.tmp
+exit $ok
 EOS
 chmod 755 "$DEST/update-hosts.sh"
 "$DEST/update-hosts.sh" || echo "   AVISO: no se pudieron descargar las listas; se reintentará cada día"

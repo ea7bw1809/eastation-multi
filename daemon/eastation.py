@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1592,6 +1592,53 @@ def render_engine_config(cfg):
     os.chmod(tmp, 0o600); os.replace(tmp, dst)
     return True, dst
 
+BM_API = "https://api.brandmeister.network/v2/master/"
+BM_CACHE = "/var/lib/eastation/bm-masters.json"
+_bm_lock = threading.Lock()
+
+def bm_masters(demo=False):
+    """Lista de másters de BrandMeister [{id, country, address}], guardada una semana en disco."""
+    if demo:
+        return [{"id": 2141, "country": "ES", "address": "master.ejemplo.net"},
+                {"id": 2682, "country": "PT", "address": "master2.ejemplo.net"},
+                {"id": 2081, "country": "FR", "address": "master3.ejemplo.net"}]
+    import urllib.request
+    with _bm_lock:
+        old = None
+        try:
+            with open(BM_CACHE) as f: old = json.load(f)
+            if time.time() - os.path.getmtime(BM_CACHE) < 7 * 86400: return old
+        except Exception: pass
+        try:
+            req = urllib.request.Request(BM_API, headers={"User-Agent": "EAStationMulti/" + VERSION})
+            with urllib.request.urlopen(req, timeout=20) as r: data = json.loads(r.read().decode())
+            out = sorted(({"id": int(x["id"]), "country": str(x.get("country") or "")[:2].upper(), "address": str(x["address"])[:80]}
+                          for x in data if isinstance(x, dict) and x.get("id") and x.get("address")), key=lambda x: x["id"])
+            if out:
+                os.makedirs(os.path.dirname(BM_CACHE), exist_ok=True)
+                with open(BM_CACHE + ".tmp", "w") as f: json.dump(out, f)
+                os.replace(BM_CACHE + ".tmp", BM_CACHE)
+                return out
+        except Exception: pass
+        return old or []
+
+HOSTS_SCRIPT = "/opt/eastation/dmr/update-hosts.sh"
+HOSTS_SCRIPT_TXT = '#!/bin/sh\n# Actualiza las listas de reflectores YSF/FCS y NXDN (lo lanza un temporizador cada día)\nD=/opt/eastation/dmr\n# misma dirección e identificación que los scripts oficiales de G4KLX (YSFHostsUpdate.sh / NXDNHostsUpdate.sh)\nget() { curl -fsSL -A "$2 - G4KLX" -o "$D/$1.tmp" "https://hostfiles.refcheck.radio/$1" && mv "$D/$1.tmp" "$D/$1"; }\nok=0\nget YSFHosts.json YSFGateway || ok=1\nget NXDNHosts.json NXDNGateway || ok=1\nrm -f "$D"/*.tmp\nexit $ok\n'
+
+def ensure_hosts_script():
+    """Las instalaciones de MMDVM anteriores a 0.3.2 bajaban las listas YSF/NXDN de forma que daba 404:
+    al arrancar el panel se pone el script nuevo y, si faltan las listas, se descargan ya."""
+    if not os.path.isdir(os.path.dirname(HOSTS_SCRIPT)): return
+    try:
+        with open(HOSTS_SCRIPT) as f: cur = f.read()
+    except OSError: cur = ""
+    if cur != HOSTS_SCRIPT_TXT:
+        with open(HOSTS_SCRIPT + ".tmp", "w") as f: f.write(HOSTS_SCRIPT_TXT)
+        os.chmod(HOSTS_SCRIPT + ".tmp", 0o755); os.replace(HOSTS_SCRIPT + ".tmp", HOSTS_SCRIPT)
+    d = os.path.dirname(HOSTS_SCRIPT)
+    if not all(os.path.exists(os.path.join(d, f)) for f in ("YSFHosts.json", "NXDNHosts.json")):
+        subprocess.Popen([HOSTS_SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
 def engine_wanted(c):
     """¿Tiene sentido que corra el motor TETRA? Sin radio (backend None) solo llena el log
     con miles de avisos "entity Phy not found" por segundo y se come la CPU."""
@@ -2774,6 +2821,8 @@ class Handler(BaseHTTPRequestHandler):
                 "simultaneous": {"ok": True, "model": "demo"}, "install": None, "slots": {}}
             st["errors"] = dmr_errors(self.cfg.data)
             return self._send(200, st)
+        if p == "/api/dmr/masters":
+            return self._send(200, {"masters": bm_masters(self.demo)})
         if p == "/api/dmr/log":
             k = parse_qs(u.query).get("unit", ["host"])[0]
             unit2 = DMR_UNITS.get(k) or ("mosquitto.service" if k == "mqtt" else None)
@@ -3327,6 +3376,9 @@ def main():
     # quien venga de EA Station normal sigue actualizándose desde EA Station Multi
     if cfg.data["update"].get("repo") == "ea7bw1809/eastation":
         cfg.data["update"]["repo"] = "ea7bw1809/eastation-multi"; cfg._dirty = True
+    if not a.demo:
+        try: ensure_hosts_script()
+        except Exception: pass
     if not a.demo and not engine_wanted(cfg.data) and engine_status(cfg.data["engine"]["unit"]) == "active":
         _systemctl("stop", cfg.data["engine"]["unit"])      # systemd la arranca al encender aunque no haya radio
     DMRINST = DmrInstaller(cfg)

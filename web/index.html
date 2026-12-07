@@ -572,6 +572,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <div class="hint" id="dBand" style="margin-top:8px"></div>
       <div class="mmsec" id="secDmr"><h3>DMR</h3><div class="form chf" style="margin-bottom:10px"><label>TX DMR (MHz)<input id="cfDMRTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX DMR (MHz)<input id="cfDMRRx" type="number" step="0.0125" inputmode="decimal"></label></div>
       <div class="form">
+        <label style="grid-column:1/-1">Máster de BrandMeister<select id="dNm"><option value="">Cargando…</option></select><span class="hint">Elige uno y se rellenan servidor y puerto. Para otra red (TGIF, DMR+, FreeDMR…), «Otro» y escríbelo a mano.</span></label>
         <label>Nombre<input id="dNn" placeholder="BrandMeister"></label>
         <label>Servidor (máster)<input id="dNh" placeholder="dirección del máster"><span class="hint">En BrandMeister: el máster de tu país (mira brandmeister.network)</span></label>
         <label>Puerto<input id="dNp" type="number" placeholder="62031"></label>
@@ -1069,10 +1070,24 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
   if(ls.dataset.k!==want.map(w=>w[0]).join()){ls.dataset.k=want.map(w=>w[0]).join();ls.innerHTML=want.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}
   $('#mdSlots').innerHTML=MD.mode==='tetra'?'':mmCards();
   mdBand()}
+let BM=null;
+async function bmLoad(){
+  if(!BM){try{BM=(await(await fetch('api/dmr/masters')).json()).masters||[]}catch(e){BM=[]}}
+  const L=window.EA_LANG||'es';let dn=null;try{dn=new Intl.DisplayNames([L],{type:'region'})}catch(e){}
+  const cn=c=>{try{return dn&&c?dn.of(c):c}catch(e){return c}};
+  const list=BM.map(m=>({...m,cn:cn(m.country)||''})).sort((a,b)=>a.cn.localeCompare(b.cn,L)||a.id-b.id);
+  const host=$('#dNh').value.trim(),sel=$('#dNm');
+  const esc=x=>String(x).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+  sel.innerHTML=`<option value="">${BM.length?TR('— Elige un máster —'):TR('Sin lista (sin internet): escríbelo a mano')}</option>`+
+    list.map(m=>`<option value="${esc(m.address)}">${m.id} · ${esc(m.cn)} · ${esc(m.address)}</option>`).join('')+`<option value="*">${TR('Otro (escribir a mano)')}</option>`;
+  sel.value=host?(list.some(m=>m.address===host)?host:'*'):''}
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='dNm'){const v=e.target.value;
+  if(v&&v!=='*'){$('#dNh').value=v;$('#dNp').value=62031;if(!$('#dNn').value.trim())$('#dNn').value='BrandMeister'}
+  else if(v==='*')$('#dNh').focus()}});
 function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill._d=1;const d=c.dmr;
   $('#dCs').value=d.callsign||'';$('#dCs').placeholder=c.station.callsign||'';$('#dId').value=d.dmr_id||'';$('#dSuf').value=d.suffix||'';$('#dCc').value=d.colour_code??1;
   $('#dTx').value=mhz(d.tx_freq_hz);$('#dRx').value=mhz(d.rx_freq_hz);$('#dDup').checked=!!d.duplex;$('#dS1').checked=d.slot1!==false;$('#dS2').checked=d.slot2!==false;
-  const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';
+  const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';bmLoad();
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
