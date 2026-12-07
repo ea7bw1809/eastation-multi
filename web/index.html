@@ -605,6 +605,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
           <label>NXDN ID<input id="nId" inputmode="numeric" placeholder="1-65519"><span class="hint">Tu ID de NXDN (en radioid.net), no es el de DMR</span></label>
           <label>RAN<input id="nRan" type="number" min="0" max="63"></label>
           <label>TG fijos<input id="nStatic" placeholder="p. ej. 65000, 31010"><span class="hint">Grupos a los que queda unida la estación siempre</span></label>
+          <label>Añadir sala de la lista<select id="nxAdd"><option value="">Cargando…</option></select><span class="hint" id="nxAddH">Elige una sala y se añade a TG fijos. Desde el walkie también puedes entrar en cualquier sala poniendo su número como grupo.</span></label>
         </div>
       </div>
       <details style="margin-top:12px"><summary class="hint">Avanzado</summary>
@@ -1085,6 +1086,13 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
   if(ls.dataset.k!==want.map(w=>w[0]).join()){ls.dataset.k=want.map(w=>w[0]).join();ls.innerHTML=want.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}
   $('#mdSlots').innerHTML=MD.mode==='tetra'?'':mmCards();
   mdBand()}
+let NR=null;
+async function nxLoad(){
+  if(!NR){try{NR=(await(await fetch('api/dmr/nxdn-reflectors')).json()).reflectors||[]}catch(e){NR=[]}}
+  const esc=x=>String(x).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+  $('#nxAdd').innerHTML=`<option value="">${NR.length?TR('— Elige una sala —')+' ('+NR.length+')':TR('Sin lista de salas NXDN todavía')}</option>`+NR.map(r=>`<option value="${r.tg}">${r.tg} · ${esc(r.desc)}</option>`).join('')}
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='nxAdd'&&e.target.value){const v=e.target.value,f=$('#nStatic');
+  const cur=f.value.split(/[ ,;]+/).filter(Boolean);if(!cur.includes(v)){cur.push(v);f.value=cur.join(', ')}e.target.value=''}});
 let YR=null;
 async function ysfLoad(){
   if(!YR){try{YR=(await(await fetch('api/dmr/ysf-reflectors')).json()).reflectors||[]}catch(e){YR=[]}}
@@ -1130,7 +1138,7 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
-  const y=d.ysf||{};$('#yStart').value=y.startup||'';ysfLoad();$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
+  const y=d.ysf||{};$('#yStart').value=y.startup||'';ysfLoad();nxLoad();$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
   const nx=d.nxdn||{};$('#nId').value=nx.id||'';$('#nRan').value=nx.ran??1;$('#nStatic').value=nx.static||'';
   MDlay=d.layout==='multi'?'multi':'single';const cf=d.chan_freqs||{};
   [['DMR','dmr'],['YSF','ysf'],['NXDN','nxdn']].forEach(([M,k])=>{const f=cf[k]||{};$('#cf'+M+'Tx').value=f.tx_freq_hz?mhz(f.tx_freq_hz):'';$('#cf'+M+'Rx').value=f.rx_freq_hz?mhz(f.rx_freq_hz):''});

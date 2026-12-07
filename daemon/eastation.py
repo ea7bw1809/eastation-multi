@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.8"
+VERSION = "0.3.9"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1678,6 +1678,31 @@ def ysf_reflectors(demo=False):
     except OSError: pass
     return out
 
+def nxdn_reflectors(demo=False):
+    """Salas NXDN (TG) de las listas descargadas: NXDNHosts-extra.txt (TG<TAB>servidor<TAB>puerto) y NXDNHosts.json."""
+    if demo:
+        return [{"tg": 65000, "desc": "WW Talk"}, {"tg": 214, "desc": "214nxdn.nxdn.es"}, {"tg": 31010, "desc": "ejemplo"}]
+    out = {}
+    try:
+        with open(os.path.join(os.path.dirname(YSF_HOSTS), "NXDNHosts.json"), encoding="utf-8") as f: data = json.load(f)
+        lst = data.get("reflectors") if isinstance(data, dict) else data
+        for r in lst or []:
+            if not isinstance(r, dict): continue
+            tg = r.get("designator") or r.get("tg") or r.get("id")
+            try: tg = int(str(tg).strip())
+            except (TypeError, ValueError): continue
+            desc = r.get("name") or r.get("description") or r.get("ipv4") or r.get("address") or ""
+            out[tg] = str(desc)[:40]
+    except Exception: pass
+    try:
+        with open(os.path.join(os.path.dirname(YSF_HOSTS), "NXDNHosts-extra.txt"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                pp = line.split()
+                if len(pp) >= 2 and pp[0].isdigit() and not line.startswith("#"):
+                    out.setdefault(int(pp[0]), pp[1][:40])
+    except OSError: pass
+    return [{"tg": k, "desc": v} for k, v in sorted(out.items())]
+
 def ysf_startup_name(v):
     """Startup de YSFGateway: si se escribió el número del reflector (p. ej. 32027), pasarlo a su nombre."""
     v = str(v or "").strip()
@@ -2906,6 +2931,8 @@ class Handler(BaseHTTPRequestHandler):
                 "simultaneous": {"ok": True, "model": "demo"}, "install": None, "slots": {}}
             st["errors"] = dmr_errors(self.cfg.data)
             return self._send(200, st)
+        if p == "/api/dmr/nxdn-reflectors":
+            return self._send(200, {"reflectors": nxdn_reflectors(self.demo)})
         if p == "/api/dmr/ysf-reflectors":
             return self._send(200, {"reflectors": ysf_reflectors(self.demo)})
         if p == "/api/dmr/bm-static":
