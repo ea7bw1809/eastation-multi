@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.4.2"
+VERSION = "0.5.0"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -892,6 +892,7 @@ DEFAULT_CFG = {
                            "ysf": {"tx_freq_hz": 438300000, "rx_freq_hz": 430700000},
                            "nxdn": {"tx_freq_hz": 438400000, "rx_freq_hz": 430800000}},
             "ysf": {"startup": "", "inactivity_min": 10, "revert": False, "wiresx_passthrough": False},
+            "remote_mode": {"enabled": False, "tetra_issis": "", "dmr_ids": "", "ysf_calls": "", "nxdn_ids": ""},
             "nxdn": {"id": "", "ran": 1, "static": "", "startup": ""},
             # solo TETRA + DMR: nivel de cada señal en el TX compartido, retardo de marcas y adelanto del hub
             "level": 0.3, "tetra_level": 0.8, "control_delay": -1, "hub_lead_blocks": 4},
@@ -1944,6 +1945,45 @@ def _host_ip():
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("10.255.255.255", 1)); ip = s.getsockname()[0]; s.close(); return ip
     except Exception: return "?"
 
+# ------------------------------------------------ cambiar de modo desde el walkie
+REMOTE_CODES = {"tetra": 9990, "mmdvm": 9991, "multi": 9992}      # DMR (llamada privada) y NXDN (grupo)
+REMOTE_DGID = {"tetra": 90, "mmdvm": 91, "multi": 92}             # YSF: DG-ID de TX
+REMOTE_TO_MODE = {"tetra": "tetra", "mmdvm": "dmr", "multi": "both"}
+_remote_last = [0.0]
+
+def _idlist(v):
+    return {x.strip().upper() for x in re.split(r"[ ,;]+", str(v or "")) if x.strip()}
+
+def remote_mode_request(target, via, who, ident):
+    """Petición de cambio de modo desde un walkie. target: tetra|mmdvm|multi. Devuelve (hecho, texto)."""
+    c = CFG.data if CFG else None
+    if not c: return False, "sin configuración"
+    rm = (c.get("dmr") or {}).get("remote_mode") or {}
+    if not rm.get("enabled"): return False, "el cambio de modo desde el walkie está apagado"
+    allowed = _idlist(rm.get({"tetra": "tetra_issis", "dmr": "dmr_ids", "ysf": "ysf_calls", "nxdn": "nxdn_ids"}[via]))
+    key = str(ident).strip().upper()
+    if via == "ysf": key = key.split("-")[0].split("/")[0]
+    if key not in allowed:
+        S.emit("alert", level="warn", what="modo", text=f"Cambio de modo desde {via.upper()} de {who} no autorizado")
+        return False, "no autorizado"
+    new = REMOTE_TO_MODE[target]
+    why = ("ya estás en ese modo" if new == radio_mode(c) else
+           "TETRA + MMDVM necesita una Raspberry Pi 4 o 5" if new == "both" and not can_simultaneous()[0] else
+           "espera unos segundos entre cambios" if time.time() - _remote_last[0] < 30 else None)
+    if why:
+        S.emit("config", text=f"Cambio de modo desde el walkie {who} ({via.upper()}) no hecho: {why}")
+        return False, why
+    _remote_last[0] = time.time()
+    label = {"tetra": "TETRA", "dmr": "DMR · YSF · NXDN", "both": "TETRA + DMR · YSF · NXDN"}[new]
+    S.emit("config", text=f"Cambio a {label} pedido desde el walkie {who} ({via.upper()})")
+    def run():
+        time.sleep(4)                                     # que termine la transmisión que lo ha pedido
+        try: ok, msg = apply_mode(CFG, new)
+        except Exception as e: ok, msg = False, str(e)
+        S.emit("config", text=(f"Modo {label} activo (desde el walkie {who})" if ok else f"No se pudo pasar a {label}: {str(msg)[:150]}"))
+    threading.Thread(target=run, daemon=True).start()
+    return True, f"Cambiando a {label}"
+
 class SdsCommands:
     """Órdenes en SDS de texto al ISSI 9999 desde walkies autorizados:
     PERFILES · PERFIL <n|nombre> · ESTADO · AYUDA (también en inglés: PROFILES, PROFILE, STATUS, HELP)."""
@@ -1969,9 +2009,15 @@ class SdsCommands:
                 f"{'conectado' if S.brew else 'desconectado'} · {temp} · IP {_host_ip()} · {online} terminales")
 
     def handle(self, issi, text):
+        words = _norm(text).split(); cmd = words[0] if words else ""
+        if cmd in ("modo", "mode") and len(words) >= 2:
+            tgt = {"tetra": "tetra", "mmdvm": "mmdvm", "dmr": "mmdvm", "ysf": "mmdvm", "nxdn": "mmdvm", "multi": "multi", "todo": "multi", "all": "multi"}.get(words[1])
+            if not tgt: return self.reply(issi, "Modos: MODO TETRA · MODO MMDVM · MODO MULTI")
+            ok, msg = remote_mode_request(tgt, "tetra", S.who(issi)[0], issi)
+            if msg != "no autorizado" and msg != "el cambio de modo desde el walkie está apagado": self.reply(issi, msg)
+            return
         sc = self.cfg.data["services"]["sdscmd"]
         if not sc.get("enabled"): return
-        words = _norm(text).split(); cmd = words[0] if words else ""
         if cmd not in ("perfiles", "perfil", "estado", "ayuda", "profiles", "profile", "status", "help"): return
         allowed = {str(x) for x in sc.get("authorized_issis", [])}
         who = S.who(issi)[0]
@@ -2458,6 +2504,11 @@ class DmrListener:
         if isinstance(y, dict):
             act = y.get("action"); src = "red" if y.get("source") == "network" else "rf"
             cs = str(y.get("src_callsign") or "").strip()
+            if act == "start" and cs and src == "rf":
+                try: dgi = int(y.get("dg-id"))
+                except (TypeError, ValueError): dgi = -1
+                tgt = next((k for k, v in REMOTE_DGID.items() if v == dgi), None)
+                if tgt: remote_mode_request(tgt, "ysf", cs, cs)
             if act in ("start", "late_entry") and cs:
                 dg = y.get("dg-id"); refl = str(y.get("reflector") or "").strip()
                 S.mm_start("ysf", cs, refl or (f"DG-ID {dg}" if dg not in (None, "") else "YSF"), src, "ysf", callsign=cs.split("-")[0].split("/")[0])
@@ -2468,6 +2519,9 @@ class DmrListener:
         n = m.get("NXDN")
         if isinstance(n, dict):
             act = n.get("action"); src = "red" if n.get("source") == "network" else "rf"
+            if act == "start" and src == "rf" and n.get("src_id"):
+                tgt = next((k for k, v in REMOTE_CODES.items() if str(v) == str(n.get("dst_id"))), None)
+                if tgt: remote_mode_request(tgt, "nxdn", str(n["src_id"]), n["src_id"])
             if act in ("start", "late_entry") and n.get("src_id"):
                 info = str(n.get("src_info") or "").strip(); cs = info.split()[0] if info else None
                 dst = str(n.get("dst_id") or "?") if n.get("group") == "yes" else "PC " + str(n.get("dst_id") or "?")
@@ -2481,6 +2535,9 @@ class DmrListener:
         act = d.get("action"); slot = int(d.get("slot") or 0)
         if slot not in (1, 2): return
         src = "red" if d.get("source") == "network" else "rf"
+        if act == "start" and src == "rf" and d.get("src_id") and d.get("group") != "yes":
+            tgt = next((k for k, v in REMOTE_CODES.items() if str(v) == str(d.get("dst_id"))), None)
+            if tgt: remote_mode_request(tgt, "dmr", S.who(str(d["src_id"]))[0] if hasattr(S, "who") else str(d["src_id"]), d["src_id"])
         if act in ("start", "late_entry") and d.get("src_id"):
             S.dmr_start(slot, d["src_id"], d.get("dst_id"), d.get("group") == "yes", src)
         elif act in ("end", "lost", "timeout"):
@@ -3453,6 +3510,12 @@ class Handler(BaseHTTPRequestHandler):
                         if not 0 <= v <= 63: raise ValueError("RAN: 0-63")
                         nn["ran"] = v
                     if "static" in n: nn["static"] = ",".join(x for x in re.split(r"[ ,;]+", str(n["static"])) if x.isdigit())[:80]
+                rmb = b.get("remote_mode")
+                if isinstance(rmb, dict):
+                    rm = d.setdefault("remote_mode", {})
+                    if "enabled" in rmb: rm["enabled"] = bool(rmb["enabled"])
+                    for k in ("tetra_issis", "dmr_ids", "ysf_calls", "nxdn_ids"):
+                        if k in rmb: rm[k] = ", ".join(sorted(_idlist(rmb[k])))[:300]
                 nw = b.get("network") or {}
                 for k in ("name", "host"):
                     if k in nw: d["network"][k] = str(nw[k]).strip()[:80]
