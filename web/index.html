@@ -925,6 +925,18 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
     </div>
     <div class="card"><h3>Últimos cambios</h3><div class="list" id="upLog"><div class="hint">Pulsa «Buscar actualización»</div></div></div>
   </div>
+  <div class="card" style="margin-top:14px"><h3>Motor TETRA <span class="r hint" id="enSt"></span></h3>
+    <div class="upv">
+      <div><div class="hint">Instalado</div><div class="v" id="enLocal">—</div></div>
+      <div><div class="hint">En GitHub (motor-latest)</div><div class="v" id="enRemote">—</div><div class="hint mono" id="enDate"></div></div>
+    </div>
+    <div class="hint" id="enMsg" style="margin-top:12px"></div>
+    <div class="btns">
+      <button class="btn p" id="enInstall" disabled>Instalar motor</button>
+      <button class="btn d" id="enBack" hidden>Volver al motor anterior</button>
+    </div>
+    <div class="hint" style="margin-top:12px">El motor es la BTS TETRA (bluestation-bs de Bost FlowStation), compilado en GitHub. Al instalarlo se guarda el anterior y la BTS se reinicia unos segundos. «Buscar actualización» comprueba también el motor.</div>
+  </div>
   <div class="card" style="margin-top:14px"><h3>Origen</h3>
     <div class="form">
       <label>Repositorio de GitHub<input id="upRepo" spellcheck="false" placeholder="usuario/proyecto"></label>
@@ -1447,7 +1459,7 @@ $('#wdOff').onclick=()=>{if(confirmBox('¿Desactivar el watchdog?'))careAct('wat
 function sys(){const s=ST.system||{};hlRender();careRender();
   if(ST.setup&&!ST.setup.done)wzOpen();
   $('#passWarn').hidden=!(ST.setup&&ST.setup.done&&ST.setup.default_pass);
-  $('#updDot').hidden=!(ST.update&&ST.update.available);
+  $('#updDot').hidden=!(ST.update&&(ST.update.available||ST.update.engine));
   const r=ST.radioid;if(r){$('#ridSt').textContent=(r.enabled?'':'desactivada · ')+(r.count?r.count.toLocaleString('es-ES')+' indicativos · ':'')+r.status+(r.updated?' · '+new Date(r.updated*1000).toLocaleString('es-ES'):'');
     if(!sys._rid){sys._rid=1;$('#ridUrl').value=r.url||'';$('#ridH').value=r.refresh_hours||24;$('#ridEn').checked=!!r.enabled}}
   $('#hw').innerHTML=[['Modelo',s.model],['Host',s.hostname],['IP',(s.ip||[]).join(' ')],['Versión',s.version],['Uptime daemon',ago(Date.now()/1000-ST.uptime).replace(' ',' ')]]
@@ -2045,6 +2057,11 @@ function upRender(u){UP=u;if(!u)return;
   if(/error/.test(u.status||''))$('#upMsg').textContent=u.status;
   $('#upInstall').disabled=!u.available||u.busy;$('#upBack').hidden=!u.can_rollback;
   $('#upLog').innerHTML=(u.commits||[]).map(c=>`<div class="row"><div class="main"><b>${esc(c.msg)}</b><div class="sub mono">${esc(c.sha)} · ${esc(new Date(c.date).toLocaleString('es-ES'))}</div></div></div>`).join('')||'<div class="hint">Pulsa «Buscar actualización»</div>';
+  const e=u.engine||{};$('#enLocal').textContent=e.local||(e.installed?TR('desconocido'):'—');
+  $('#enRemote').textContent=e.remote||'—';$('#enRemote').classList.toggle('new',!!e.available);
+  $('#enDate').textContent=e.date?new Date(e.date).toLocaleString('es-ES'):'';
+  $('#enMsg').textContent=e.busy?TR('Instalando el motor…'):/error/.test(e.status||'')?e.status:e.available?TR('Hay un motor nuevo disponible.'):e.remote?TR('Tienes el último motor.'):'';
+  $('#enInstall').disabled=!e.available||e.busy;$('#enBack').hidden=!e.can_rollback;
   if(!upRender._f){upRender._f=1;$('#upRepo').value=u.repo||'';$('#upBranch').value=u.branch||'';$('#upAuto').checked=!!u.auto_check}}
 async function upLoad(){if(DEMO){upRender({version:'0.11.0',local_sha:'',remote_version:'0.11.0',remote_sha:'abc1234',available:false,checked:Date.now()/1000,commits:[{sha:'abc1234',msg:'Demo: pestaña Actualizar',date:new Date().toISOString()}],repo:'ea7bw1809/eastation-multi',branch:'main',auto_check:true,can_rollback:false,status:'comprobado'});return}
   try{upRender(await(await fetch('api/update')).json())}catch(e){}}
@@ -2063,6 +2080,11 @@ $('#upInstall').onclick=async()=>{if(!confirmBox('¿Instalar la versión '+(UP&&
   if(j){toast(j.ok?j.msg:'Error: '+(j.msg||j.error));if(j.ok)upWait(old);else upLoad()}};
 $('#upBack').onclick=async()=>{if(!confirmBox('¿Volver a la versión anterior?'))return;const old=UP&&UP.version;const j=await upPost('rollback');
   if(j){toast(j.ok?j.msg:'Error: '+(j.msg||j.error));if(j.ok)upWait(old)}};
+$('#enInstall').onclick=async()=>{if(!confirmBox(TR('¿Instalar el motor nuevo? La BTS TETRA se reiniciará unos segundos.')))return;
+  $('#enMsg').textContent=TR('Descargando e instalando el motor…');const j=await upPost('engine-install');
+  if(j){toast(j.ok?j.msg:'Error: '+(j.msg||j.error));if(j.version)upRender(j);else upLoad()}};
+$('#enBack').onclick=async()=>{if(!confirmBox(TR('¿Volver al motor anterior?')))return;const j=await upPost('engine-rollback');
+  if(j){toast(j.ok?j.msg:'Error: '+(j.msg||j.error));if(j.version)upRender(j);else upLoad()}};
 $('#upSave').onclick=async()=>{const j=await upPost('settings',{repo:$('#upRepo').value.trim(),branch:$('#upBranch').value.trim()||'main',auto_check:$('#upAuto').checked});
   if(j){toast(j.ok?'Guardado ✓':'Error: '+(j.error||''));upLoad()}};
 

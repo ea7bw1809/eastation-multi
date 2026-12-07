@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -309,6 +309,7 @@ class Updater:
         self.backup = os.path.join(os.path.dirname(root.rstrip("/")) or "/", "eastation-anterior")
         self.state = {"checked": None, "remote_version": None, "remote_sha": None, "commits": [],
                       "status": "", "busy": False}
+        self.eng = {"remote": None, "date": None, "status": "", "busy": False, "checked": None}
         self.kick = threading.Event()
 
     @property
@@ -334,7 +335,88 @@ class Updater:
                                         (vtuple(rv) == vtuple(VERSION) and bool(sha) and
                                          bool(st["remote_sha"]) and st["remote_sha"] != sha))
         if st["remote_sha"]: st["remote_sha"] = st["remote_sha"][:7]
+        st["engine"] = self.engine_info()
         return st
+
+    # ---------------- motor TETRA (bluestation-bs) desde la release «motor-latest» del repositorio
+    ENGINE = "/opt/eastation/engine/bin/bluestation-bs"
+
+    def engine_local(self):
+        try:
+            with open(self.ENGINE + ".commit") as f: return f.read().strip()
+        except OSError: return ""
+
+    def engine_info(self):
+        e = dict(self.eng); loc = self.engine_local()
+        e.update(local=loc[:7], remote=(e["remote"] or "")[:7] or None, installed=os.path.isfile(self.ENGINE),
+                 can_rollback=os.path.isfile(self.ENGINE + ".prev"))
+        e["available"] = bool(self.eng["remote"]) and self.eng["remote"] != loc
+        return e
+
+    def _get_plain(self, url, timeout=60):
+        import urllib.request
+        req = urllib.request.Request(url, headers={"User-Agent": "EAStation/" + VERSION, "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=timeout) as r: return r.read()
+
+    def check_engine(self):
+        repo = self.c["repo"]
+        if not re.match(r"^[\w.-]+/[\w.-]+$", repo): return False
+        try:
+            rel = json.loads(self._get(f"https://api.github.com/repos/{repo}/releases/tags/motor-latest"))
+            asset = next((a for a in rel.get("assets", []) if a.get("name") == "bluestation-bs-arm64.commit"), None)
+            if not asset: raise ValueError("la release motor-latest no tiene bluestation-bs-arm64.commit")
+            sha = self._get_plain(asset["browser_download_url"]).decode().strip()
+            if not re.match(r"^[0-9a-f]{7,40}$", sha): raise ValueError("commit no válido")
+            bin_a = next((a for a in rel.get("assets", []) if a.get("name") == "bluestation-bs-arm64"), {})
+            self.eng.update(remote=sha, date=bin_a.get("updated_at") or asset.get("updated_at"), checked=time.time(), status="comprobado")
+            return True
+        except Exception as e:
+            self.eng.update(status="error al comprobar el motor: " + str(e)[:140], checked=time.time()); return False
+
+    def install_engine(self, rollback=False):
+        if self.eng["busy"]: return False, "ya se está instalando el motor"
+        self.eng["busy"] = True; unit = self.cfg.data["engine"]["unit"]
+        try:
+            prev = self.ENGINE + ".prev"
+            if rollback:
+                if not os.path.isfile(prev): return False, "no hay motor anterior"
+                tmp = self.ENGINE + ".swap"
+                shutil.copy2(self.ENGINE, tmp)
+                if os.path.isfile(self.ENGINE + ".commit"): shutil.copy2(self.ENGINE + ".commit", tmp + ".commit")
+                os.replace(prev, self.ENGINE)
+                if os.path.isfile(prev + ".commit"): os.replace(prev + ".commit", self.ENGINE + ".commit")
+                os.replace(tmp, prev)
+                if os.path.isfile(tmp + ".commit"): os.replace(tmp + ".commit", prev + ".commit")
+                label = "el motor anterior"
+            else:
+                if not self.eng["remote"] and not self.check_engine(): return False, self.eng["status"]
+                sha = self.eng["remote"]
+                self.eng["status"] = "descargando el motor…"
+                data = self._get_plain(f"https://github.com/{self.c['repo']}/releases/download/motor-latest/bluestation-bs-arm64", timeout=300)
+                # comprobar que es un ejecutable ARM de 64 bits antes de tocar nada
+                if len(data) < 1_000_000 or data[:4] != b"\x7fELF" or data[4] != 2 or int.from_bytes(data[18:20], "little") != 0xB7:
+                    return False, "la descarga no es un motor válido para Raspberry Pi de 64 bits"
+                new = self.ENGINE + ".new"
+                with open(new, "wb") as f: f.write(data)
+                os.chmod(new, 0o755)
+                if os.path.isfile(self.ENGINE):
+                    shutil.copy2(self.ENGINE, prev)
+                    if os.path.isfile(self.ENGINE + ".commit"): shutil.copy2(self.ENGINE + ".commit", prev + ".commit")
+                    else:
+                        try: os.remove(prev + ".commit")
+                        except OSError: pass
+                os.replace(new, self.ENGINE)
+                with open(self.ENGINE + ".commit", "w") as f: f.write(sha)
+                label = "el motor " + sha[:7]
+            S.emit("config", text=f"Motor TETRA: instalado {label}")
+            if engine_wanted(self.cfg.data) and radio_mode(self.cfg.data) != "dmr":
+                _systemctl("restart", unit)
+                return True, f"Instalado {label}. La BTS se reinicia"
+            return True, f"Instalado {label}. Se usará la próxima vez que arranque la BTS"
+        except Exception as e:
+            self.eng["status"] = "error: " + str(e)[:160]; return False, self.eng["status"]
+        finally:
+            self.eng["busy"] = False
 
     def check(self):
         repo, br = self.c["repo"], self.c["branch"]
@@ -410,7 +492,7 @@ class Updater:
         time.sleep(90)
         while True:
             if self.c.get("auto_check") or self.kick.is_set():
-                self.kick.clear(); self.check()
+                self.kick.clear(); self.check(); self.check_engine()
             self.kick.wait(timeout=12 * 3600)
 
 UPD = None
@@ -2349,7 +2431,75 @@ def write_dmr_files(c, mode):
 def iq_unit(n): return f"eastation-mmdvmiq@{n}.service"
 def host_unit(n): return f"eastation-mmdvmhost@{n}.service"
 
+MODE_LOCK = threading.Lock()
+
 def apply_mode(cfg, new_mode=None):
+    """Cambia el modo de radio (de uno en uno: el vigilante no toca nada mientras tanto)."""
+    with MODE_LOCK:
+        return _apply_mode(cfg, new_mode)
+
+class MmdvmWatchdog:
+    """Vigila los servicios del modo MMDVM: si uno se para o un canal se queda sin MMDVM-IQ,
+    lo vuelve a arrancar y lo anota en el registro. Como mucho 3 intentos por servicio cada 15 min."""
+    def __init__(self, cfg): self.cfg = cfg; self.tries = {}; self.gave_up = set(); self.no_modem = {}
+
+    def _allow(self, key):
+        now = time.time(); t = [x for x in self.tries.get(key, []) if now - x < 900]
+        if len(t) >= 3:
+            if key not in self.gave_up:
+                self.gave_up.add(key)
+                S.emit("alert", level="warn", what="mmdvm", text=f"{key} se sigue parando: revisa su log en Modo y DMR")
+            self.tries[key] = t; return False
+        t.append(now); self.tries[key] = t; self.gave_up.discard(key); return True
+
+    def _fix(self, key, unit, why):
+        if not self._allow(key): return
+        S.emit("alert", level="warn", what="mmdvm", text=f"{key} {why}: se vuelve a arrancar")
+        _systemctl("restart", unit)
+
+    def tick(self):
+        c = self.cfg.data; mode = radio_mode(c)
+        if mode == "tetra" or not MODE_LOCK.acquire(blocking=False): return
+        try:
+            insts = mm_instances(c, mode); mm = mm_modes(c); hub = uses_hub(c, mode)
+            if hub and engine_status(DMR_UNITS["hub"]) not in ("active", "activating"):
+                if self._allow("ea-sdrhub"):
+                    S.emit("alert", level="warn", what="mmdvm", text="ea-sdrhub estaba parado: se vuelve a montar el modo")
+                    _apply_mode(self.cfg)          # ya tenemos MODE_LOCK
+                return
+            st = {}
+            if hub:
+                try:
+                    with open(HUB_STATUS) as f: st = {x.get("name"): x for x in json.load(f).get("channels") or []}
+                except Exception: st = {}
+            for i in insts:
+                n = i["name"]; lab = MODE_LABEL.get(n, "MMDVM")
+                for unit, what in ((iq_unit(n), f"MMDVM-IQ {lab}"), (host_unit(n), f"MMDVM-Host {lab}")):
+                    s = engine_status(unit)
+                    if s not in ("active", "activating"): self._fix(what, unit, f"estaba {s}")
+                ch = st.get(n)
+                if ch is not None and not ch.get("modem"):
+                    t0 = self.no_modem.setdefault(n, time.time())
+                    if time.time() - t0 > 60:
+                        self.no_modem.pop(n, None); self._fix(f"MMDVM-IQ {lab}", iq_unit(n), "no responde al repartidor")
+                else: self.no_modem.pop(n, None)
+            for k, u in (("dmr", "gw"), ("ysf", "ysf"), ("nxdn", "nxdn")):
+                if mm.get(k):
+                    s = engine_status(DMR_UNITS[u])
+                    if s not in ("active", "activating"):
+                        self._fix({"gw": "DMRGateway", "ysf": "YSFGateway", "nxdn": "NXDNGateway"}[u], DMR_UNITS[u], f"estaba {s}")
+        except Exception as e:
+            print("vigilante MMDVM:", e, file=sys.stderr, flush=True)
+        finally:
+            MODE_LOCK.release()
+
+    def loop(self):
+        time.sleep(120)                 # dejar que arranque todo al encender
+        while True:
+            if dmr_installed().get("MMDVM-Host"): self.tick()
+            time.sleep(30)
+
+def _apply_mode(cfg, new_mode=None):
     """Cambia el modo de radio: genera configs y arranca/para los servicios. Devuelve (ok, mensaje)."""
     c = cfg.data; mode = new_mode or radio_mode(c)
     if mode not in MODES: return False, "modo desconocido"
@@ -3014,7 +3164,9 @@ class Handler(BaseHTTPRequestHandler):
             snap["radioid"] = RID.info() if RID else None
             snap["health"] = HL.info() if HL else None
             snap["care"] = CARE.status()
-            snap["update"] = {"available": UPD.info()["available"]} if UPD else None
+            if UPD:
+                ui = UPD.info(); snap["update"] = {"available": ui["available"], "engine": ui["engine"]["available"]}
+            else: snap["update"] = None
             w = self.cfg.data["web"]
             snap["setup"] = {"done": bool(self.cfg.data["setup"].get("done")),
                              "default_pass": w["admin_pass_sha256"] == hashlib.sha256(b"eastation").hexdigest()}
@@ -3444,7 +3596,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.demo: self.cfg.save()
                 UPD.state.update(remote_sha=None, remote_version=None, commits=[])
                 return self._send(200, {"ok": True})
+            if act in ("engine-install", "engine-rollback"):
+                if self.demo: return self._send(200, {"ok": True, "msg": "demo: no se instala"})
+                ok, msg = UPD.install_engine(rollback=act == "engine-rollback")
+                return self._send(200, {"ok": ok, "msg": msg, **UPD.info()})
             if act == "check":
+                UPD.check_engine()
                 ok = UPD.check(); return self._send(200 if ok else 502, {"ok": ok, "msg": UPD.state["status"], **UPD.info()})
             if act in ("install", "rollback"):
                 if self.demo: return self._send(200, {"ok": True, "msg": "demo: no se instala"})
@@ -3629,6 +3786,7 @@ def main():
             except Exception as e:
                 S.emit("config", text="No se pudo montar el modo al arrancar: " + str(e)[:200])
         threading.Thread(target=boot_apply, daemon=True).start()
+    if not a.demo: threading.Thread(target=MmdvmWatchdog(cfg).loop, daemon=True).start()
     if not a.demo and not engine_wanted(cfg.data) and engine_status(cfg.data["engine"]["unit"]) == "active":
         _systemctl("stop", cfg.data["engine"]["unit"])      # systemd la arranca al encender aunque no haya radio
     DMRINST = DmrInstaller(cfg)
