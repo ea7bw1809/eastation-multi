@@ -409,7 +409,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
     <button data-v="adj"><i>⬡</i>Celda</button>
     <button data-v="timers"><i>◷</i>Temporizadores</button>
     <button data-v="nx"><i>▭</i>Pantalla Nextion</button>
-    <button data-v="svc"><i>✦</i>Servicios</button>
+    <button data-v="svc"><i>✦</i>Servicios TETRA</button>
     <div class="grp">Sistema</div>
     <button data-v="sys"><i>⚙</i>Sistema</button>
     <button data-v="wifi"><i>⌔</i>Wi-Fi</button>
@@ -820,6 +820,8 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
 
 <!-- SERVICIOS -->
 <section class="view" id="v-svc">
+  <div class="alertbad" style="border-color:var(--acc2);color:var(--txt,#e6edf7);background:rgba(59,139,255,.1);margin:0 0 12px"><b style="color:var(--acc2)">ⓘ <span>Solo para TETRA.</span></b> <span>Estos servicios los da la BTS TETRA y solo funcionan con walkies TETRA, en los modos TETRA y TETRA + DMR · YSF · NXDN. No afectan a DMR, YSF ni NXDN.</span></div>
+  <div class="alertbad" id="svcOff" hidden style="border-color:var(--warn);color:var(--warn);background:rgba(255,181,71,.1);margin:0 0 12px"><b>⚠ <span>Ahora la BTS TETRA está parada</span></b> <span>(modo DMR · YSF · NXDN): estos servicios no funcionan hasta que vuelvas a un modo con TETRA en Modo y DMR.</span></div>
   <div class="hint" style="margin-bottom:12px">Funciones extra del motor de radio. Todas vienen apagadas; al guardar se aplican en caliente si el motor puede.</div>
   <div class="grid g2">
     <div class="card"><h3>Control remoto desde el walkie (U-STATUS)</h3>
@@ -1285,6 +1287,7 @@ function onEvent(ev){
 function render(){
   if(!ST)return;const c=CFG||ST.config;
   const eng=ST.engine,md=MODE();
+  {const so=$('#svcOff');if(so)so.hidden=md!=='dmr';}
   if(md==='dmr'){$('#engTxt').textContent='Modo MMDVM';$('#engDot').className='dot ok'}
   else if(eng!=='active'&&eng!=='demo'&&!((c.rf||{}).enabled)&&!((c.multicell||{}).enabled)){$('#engTxt').textContent='Radio desactivada';$('#engDot').className='dot warn'}
   else{$('#engTxt').textContent=(eng==='active'?'BTS en el aire':eng==='demo'?'BTS (demo)':'BTS '+eng)+(md==='both'?' + MMDVM':'');
