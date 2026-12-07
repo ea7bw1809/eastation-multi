@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1623,11 +1623,12 @@ def bm_masters(demo=False):
         return old or []
 
 HOSTS_SCRIPT = "/opt/eastation/dmr/update-hosts.sh"
-HOSTS_SCRIPT_TXT = '#!/bin/sh\n# Actualiza las listas de reflectores YSF/FCS y NXDN (lo lanza un temporizador cada día)\nD=/opt/eastation/dmr\n# misma dirección e identificación que los scripts oficiales de G4KLX (YSFHostsUpdate.sh / NXDNHostsUpdate.sh)\nget() { curl -fsSL -A "$2 - G4KLX" -o "$D/$1.tmp" "https://hostfiles.refcheck.radio/$1" && mv "$D/$1.tmp" "$D/$1"; }\nok=0\nget YSFHosts.json YSFGateway || ok=1\nget NXDNHosts.json NXDNGateway || ok=1\nrm -f "$D"/*.tmp\nexit $ok\n'
+HOSTS_SCRIPT_TXT = '#!/usr/bin/python3\n# Actualiza las listas de reflectores YSF/FCS y NXDN (lo lanza un temporizador cada día).\n# 1) Fuente oficial de G4KLX (hostfiles.refcheck.radio, en JSON), con la misma identificación que sus scripts.\n# 2) Si no responde, las listas que publica Pi-Star (pistar.uk, sacadas de DVRef), convertidas al formato del gateway.\nimport json, os, re, sys, urllib.request\n\nD = "/opt/eastation/dmr"\nOFICIAL = "https://hostfiles.refcheck.radio/"\nPISTAR = "https://www.pistar.uk/downloads/"\n\n\ndef get(url, agent):\n    req = urllib.request.Request(url, headers={"User-Agent": agent})\n    with urllib.request.urlopen(req, timeout=30) as r:\n        return r.read()\n\n\ndef save(name, data):\n    tmp = os.path.join(D, name + ".tmp")\n    with open(tmp, "wb") as f:\n        f.write(data)\n    os.replace(tmp, os.path.join(D, name))\n\n\ndef ysf():\n    err = "lista vacía"\n    try:\n        data = get(OFICIAL + "YSFHosts.json", "YSFGateway - G4KLX")\n        if json.loads(data).get("reflectors"):\n            save("YSFHosts.json", data)\n            return "YSF: lista oficial"\n    except Exception as e:\n        err = str(e)\n    # Pi-Star: designator;name;description;host;port;usuarios;\n    txt = get(PISTAR + "YSF_Hosts.txt", "EA Station Multi").decode("utf-8", "replace")\n    refl = []\n    for line in txt.splitlines():\n        if not line.strip() or line.startswith("#"):\n            continue\n        p = line.split(";")\n        if len(p) < 5 or not p[0].strip().isdigit() or not p[4].strip().isdigit():\n            continue\n        name = p[1].strip()\n        country, _, short = name.partition("-")\n        if not short:\n            country, short = "", name\n        refl.append({"designator": p[0].strip(), "country": country, "name": short, "use_xx_prefix": not country,\n                     "user_count": re.sub(r"\\D", "", p[5]) if len(p) > 5 and p[5].strip() else "0",\n                     "description": p[2].strip() or None, "port": int(p[4]),\n                     "ipv4": p[3].strip() or None, "ipv6": None})\n    if not refl:\n        raise RuntimeError("YSF: sin lista (" + err + ")")\n    save("YSFHosts.json", json.dumps({"reflectors": refl}).encode())\n    return f"YSF: {len(refl)} reflectores de Pi-Star (la oficial falló: {err})"\n\n\ndef nxdn():\n    # lo propio del usuario siempre va en NXDNHosts-extra.txt (HostsFile2 del gateway)\n    local = ""\n    try:\n        with open(os.path.join(D, "NXDNHosts-local.txt"), encoding="utf-8") as f:\n            local = f.read()\n    except OSError:\n        pass\n    msg = "NXDN: lista oficial"\n    extra = ""\n    try:\n        data = get(OFICIAL + "NXDNHosts.json", "NXDNGateway - G4KLX")\n        json.loads(data)\n        save("NXDNHosts.json", data)\n    except Exception as e:\n        # Pi-Star: designator<TAB>host<TAB>port, el mismo formato que el fichero de texto del gateway\n        txt = get(PISTAR + "NXDN_Hosts.txt", "EA Station Multi").decode("utf-8", "replace")\n        rows = [l for l in txt.splitlines() if l.strip() and not l.startswith("#") and len(l.split()) >= 3]\n        if not rows:\n            raise RuntimeError("NXDN: sin lista (" + str(e) + ")")\n        extra = "\\n".join(rows) + "\\n"\n        msg = f"NXDN: {len(rows)} reflectores de Pi-Star (la oficial falló: {e})"\n    save("NXDNHosts-extra.txt", (local.rstrip("\\n") + "\\n" if local.strip() else "").encode() + extra.encode())\n    return msg\n\n\nok = True\nfor fn in (ysf, nxdn):\n    try:\n        print(fn())\n    except Exception as e:\n        ok = False\n        print("ERROR", e)\nfor f in os.listdir(D):\n    if f.endswith(".tmp"):\n        os.remove(os.path.join(D, f))\nsys.exit(0 if ok else 1)\n'
 
 def ensure_hosts_script():
-    """Las instalaciones de MMDVM anteriores a 0.3.2 bajaban las listas YSF/NXDN de forma que daba 404:
-    al arrancar el panel se pone el script nuevo y, si faltan las listas, se descargan ya."""
+    """Las listas YSF/NXDN no se descargaban (404 o servidor caído): el script nuevo (tools/update-hosts.py)
+    prueba la fuente oficial y, si falla, las de Pi-Star.
+    Al arrancar el panel se pone el script nuevo y, si faltan las listas, se descargan ya."""
     if not os.path.isdir(os.path.dirname(HOSTS_SCRIPT)): return
     try:
         with open(HOSTS_SCRIPT) as f: cur = f.read()
@@ -1636,8 +1637,17 @@ def ensure_hosts_script():
         with open(HOSTS_SCRIPT + ".tmp", "w") as f: f.write(HOSTS_SCRIPT_TXT)
         os.chmod(HOSTS_SCRIPT + ".tmp", 0o755); os.replace(HOSTS_SCRIPT + ".tmp", HOSTS_SCRIPT)
     d = os.path.dirname(HOSTS_SCRIPT)
-    if not all(os.path.exists(os.path.join(d, f)) for f in ("YSFHosts.json", "NXDNHosts.json")):
-        subprocess.Popen([HOSTS_SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if all(os.path.exists(os.path.join(d, f)) for f in ("YSFHosts.json", "NXDNHosts-extra.txt")): return
+    def run():
+        try: subprocess.run([HOSTS_SCRIPT], capture_output=True, timeout=180)
+        except Exception: return
+        mode = radio_mode(CFG.data)
+        if mode == "tetra": return
+        try: write_dmr_files(CFG.data, mode)          # NXDN lee ahora NXDNHosts-extra.txt
+        except Exception: pass
+        for u in ("ysf", "nxdn"):
+            if engine_status(DMR_UNITS[u]) == "active": systemctl("restart", DMR_UNITS[u])
+    threading.Thread(target=run, daemon=True).start()
 
 def engine_wanted(c):
     """¿Tiene sentido que corra el motor TETRA? Sin radio (backend None) solo llena el log
@@ -2124,7 +2134,7 @@ def dmr_files(c, mode):
         ])
     if mm["nxdn"] and "nxdn" in carrier:
         static = ",".join(x for x in re.split(r"[ ,;]+", str(nx.get("static") or "")) if x.isdigit())
-        nnet = [("Port", 14050), ("HostsFile1", "/opt/eastation/dmr/NXDNHosts.json"), ("HostsFile2", "/opt/eastation/dmr/NXDNHosts-local.txt"),
+        nnet = [("Port", 14050), ("HostsFile1", "/opt/eastation/dmr/NXDNHosts.json"), ("HostsFile2", "/opt/eastation/dmr/NXDNHosts-extra.txt"),
                 ("ReloadTime", 60), ("ParrotAddress", "127.0.0.1"), ("ParrotPort", 42021), ("RFHangTime", 120),
                 ("NetHangTime", 60), ("Debug", 0)]
         if static: nnet.insert(6, ("Static", static))

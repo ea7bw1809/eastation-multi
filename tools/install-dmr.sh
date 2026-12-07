@@ -63,18 +63,7 @@ install -m 644 "$BUILD/YSFClients/YSFGateway/FCSRooms.txt" "$DEST/FCSRooms.txt"
 touch "$DEST/NXDNHosts-local.txt"
 
 echo "== Listas de reflectores (YSF y NXDN)"
-cat > "$DEST/update-hosts.sh" <<'EOS'
-#!/bin/sh
-# Actualiza las listas de reflectores YSF/FCS y NXDN (lo lanza un temporizador cada día)
-D=/opt/eastation/dmr
-# misma dirección e identificación que los scripts oficiales de G4KLX (YSFHostsUpdate.sh / NXDNHostsUpdate.sh)
-get() { curl -fsSL -A "$2 - G4KLX" -o "$D/$1.tmp" "https://hostfiles.refcheck.radio/$1" && mv "$D/$1.tmp" "$D/$1"; }
-ok=0
-get YSFHosts.json YSFGateway || ok=1
-get NXDNHosts.json NXDNGateway || ok=1
-rm -f "$D"/*.tmp
-exit $ok
-EOS
+install -m 755 "$SRC/tools/update-hosts.py" "$DEST/update-hosts.sh"   # oficial de G4KLX y, si falla, Pi-Star
 chmod 755 "$DEST/update-hosts.sh"
 "$DEST/update-hosts.sh" || echo "   AVISO: no se pudieron descargar las listas; se reintentará cada día"
 
