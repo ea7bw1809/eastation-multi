@@ -141,9 +141,9 @@ static void write_status(const std::string& path, const Shm* shm, const std::vec
     fprintf(f, ",\"channels\":[");
     for (size_t i = 0; i < chans.size(); i++) {
         const DmrChannel* d = chans[i].ch.get();
-        fprintf(f, "%s{\"name\":\"%s\",\"modem\":%s,\"tx\":%s,\"rssi\":%d,\"level_dbfs\":%.1f,\"packets\":%ld,\"control_delay\":%d}",
+        fprintf(f, "%s{\"name\":\"%s\",\"modem\":%s,\"tx\":%s,\"rssi\":%d,\"level_dbfs\":%.1f,\"tx_gaps\":%ld,\"packets\":%ld,\"control_delay\":%d}",
                 i ? "," : "", chans[i].name.c_str(), d->modem_seen() ? "true" : "false", d->tx_active() ? "true" : "false",
-                d->rssi(), double(d->level_dbfs()), d->packets(), d->control_delay());
+                d->rssi(), double(d->level_dbfs()), d->tx_underruns(), d->packets(), d->control_delay());
     }
     fprintf(f, "]");
     // compatibilidad: el primer canal también como "dmr"

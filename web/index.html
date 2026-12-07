@@ -675,7 +675,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <div><div class="hint" style="margin-bottom:6px">Espectro RX (lo que recibe)</div><div class="rfsp" id="rfSpRx"></div></div>
     </div>
     <div class="rfleg"><span><b style="color:var(--acc)">■</b> zona buena ±150 kHz</span><span><b style="color:var(--warn)">■</b> borde 150-252 kHz</span><span><b style="color:var(--bad)">■</b> fuera de banda</span></div>
-    <div style="overflow-x:auto"><table class="rftb"><thead><tr><th>Canal</th><th>TX (MHz)</th><th>RX (MHz)</th><th>Desde el centro</th><th>Posición</th><th>Señal RX</th></tr></thead><tbody id="rfChT"></tbody></table></div>
+    <div style="overflow-x:auto"><table class="rftb"><thead><tr><th>Canal</th><th>TX (MHz)</th><th>RX (MHz)</th><th>Desde el centro</th><th>Posición</th><th>Señal RX</th><th>Huecos TX</th></tr></thead><tbody id="rfChT"></tbody></table></div>
     <div id="rfChW"></div>
   </div>
   <div class="card" id="rfLive"><h3>Señal TX en directo <span class="r hint" id="rfLink"></span></h3>
@@ -1117,7 +1117,7 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
   $('#mdInstall').textContent=all?'Reinstalar / actualizar MMDVM':'Instalar MMDVM';$('#mdInstall').disabled=!!I.busy;
   $('#mdLog').hidden=!(I.busy||I.log);$('#mdLog').textContent=(I.log||'')+(I.result&&!I.busy?'\n→ '+I.result:'');
   if(I.busy)$('#mdLog').scrollTop=1e9;
-  const h=MD.hub;$('#mdHub').innerHTML=h?`SXceiver repartido: ${(h.fs/1000).toFixed(0)} kS/s · motor TETRA ${h.engine_connected?'<b style="color:var(--ok)">conectado</b>':'<b style="color:var(--bad)">sin conectar</b>'} · TX tarde ${h.tx_late} · errores SDR ${h.dev_rx_errors+h.dev_tx_errors}`+(h.channels||[]).map(c=>` · ${esc((c.name==='main'?'MMDVM':c.name.toUpperCase()))} ${c.modem?'<b style="color:var(--ok)">ok</b>':'<b style="color:var(--bad)">sin MMDVM-IQ</b>'}${c.tx?' <span class="tagx air">TX</span>':''}`).join('')
+  const h=MD.hub;$('#mdHub').innerHTML=h?`SXceiver repartido: ${(h.fs/1000).toFixed(0)} kS/s · motor TETRA ${h.engine_connected?'<b style="color:var(--ok)">conectado</b>':'<b style="color:var(--bad)">sin conectar</b>'} · TX tarde ${h.tx_late} · errores SDR ${h.dev_rx_errors+h.dev_tx_errors}`+(h.channels||[]).map(c=>` · ${esc((c.name==='main'?'MMDVM':c.name.toUpperCase()))} ${c.modem?'<b style="color:var(--ok)">ok</b>':'<b style="color:var(--bad)">sin MMDVM-IQ</b>'}${c.tx_gaps?` <span style="color:var(--warn)">(${c.tx_gaps} ${TR('huecos TX')})</span>`:''}${c.tx?' <span class="tagx air">TX</span>':''}`).join('')
     :((MD.mode==='both'||(MD.mode==='dmr'&&MD.layout==='multi'))?'ea-sdrhub no responde':'—');
   const chs=MD.channels||[];if(chs.length&&MD.mode!=='tetra')$('#mdHub').innerHTML+='<br>'+chs.map(c=>`${c.name==='main'?'Canal':c.name.toUpperCase()}: TX ${mhz(c.tx)} · RX ${mhz(c.rx)} MHz <span class="hint">(MMDVM-IQ ${c.iq==='active'?'●':'○'} MMDVM-Host ${c.host==='active'?'●':'○'})</span>`).join('<br>');
   const ls=$('#mdLogUnit'),want=chs.flatMap(c=>[['host-'+c.name,'MMDVM-Host'+(c.name==='main'?'':' '+c.name.toUpperCase())],['iq-'+c.name,'MMDVM-IQ'+(c.name==='main'?'':' '+c.name.toUpperCase())]]).concat([['gw','DMRGateway'],['ysf','YSFGateway'],['nxdn','NXDNGateway'],['hub','ea-sdrhub'],['mqtt','mosquitto']]);
@@ -1591,7 +1591,7 @@ async function rfChLoad(){
     const z=c.name==='tetra'?['acc','centro']:ab<=j.good/1000?['ok','zona buena']:ab<=j.band/1000?['warn','borde']:['bad','fuera'];
     if(c.name!=='tetra'&&ab>j.good/1000&&(!worst||ab>worst.ab))worst={c,ab};
     const lv=c.level_dbfs==null?'—':c.level_dbfs.toFixed(0)+' dBFS',last=c.last?` · ${esc(c.last.cs)} BER ${Number(c.last.ber).toFixed(1)} %`:'';
-    return `<tr><td><b style="color:${RFCOL[c.name]||'#3b8bff'}">●</b> ${esc(c.label)}${c.on_air?' <span class="ztag" style="color:var(--bad)">TX</span>':''}</td><td>${m(c.tx)}</td><td>${m(c.rx)}</td><td>${o>0?'+':''}${o.toFixed(0)} kHz</td><td><span class="ztag" style="color:var(--${z[0]})">${TR(z[1])}</span></td><td>${lv}${last}</td></tr>`}).join('');
+    return `<tr><td><b style="color:${RFCOL[c.name]||'#3b8bff'}">●</b> ${esc(c.label)}${c.on_air?' <span class="ztag" style="color:var(--bad)">TX</span>':''}</td><td>${m(c.tx)}</td><td>${m(c.rx)}</td><td>${o>0?'+':''}${o.toFixed(0)} kHz</td><td><span class="ztag" style="color:var(--${z[0]})">${TR(z[1])}</span></td><td>${lv}${last}</td><td>${c.tx_gaps==null?'—':c.tx_gaps}</td></tr>`}).join('');
   $('#rfChW').innerHTML=worst?`<div class="alertbad" style="border-color:var(--warn);color:var(--warn);background:rgba(255,181,71,.1)"><b>⚠ ${esc(worst.c.label)} ${TR('está a')} ${worst.ab.toFixed(0)} kHz ${TR('del centro, en el borde de la banda del SXceiver.')}</b> ${TR('Puede llegar con menos señal y con cortes: acerca los canales entre sí (Modo y DMR).')}</div>`:''}
 setInterval(()=>{if(location.hash==='#rf'&&document.visibilityState==='visible')rfChLoad()},2000);
 window.addEventListener('hashchange',()=>{if(location.hash==='#rf')rfChLoad()});

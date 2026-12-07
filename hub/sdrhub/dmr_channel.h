@@ -67,6 +67,7 @@ public:
     int control_delay() const { return auto_delay; }
     bool tx_active() const { return tx_on; }
     int rssi() const { return last_rssi; }
+    long tx_underruns() const { return underruns; }
     float level_dbfs() const { return last_dbfs; }
     long packets() const { return pkts; }
     bool modem_seen() const { return seen; }
@@ -91,7 +92,15 @@ public:
             if (sub == 0) {
                 cf s(0, 0);
                 uint8_t ctl = MARK_NONE;
-                if (!txq.empty()) {
+                // colchón contra el jitter de MMDVM-IQ (sobre todo en la Pi 3B+ con varios canales):
+                // no se empieza a emitir hasta tener PREBUF muestras; si la cola se vacía a mitad,
+                // se mantiene la portadora con la última fase en vez de cortarla
+                aclock++;
+                if (!playing && txq.size() >= PREBUF) {
+                    playing = true;
+                    if (stopped_at && aclock - stopped_at < AUDIO_RATE / 2) underruns++;   // volvió enseguida: era un hueco
+                }
+                if (playing && !txq.empty()) {
                     auto t = txq.front();
                     txq.pop_front();
                     ctl = t.control;
@@ -99,9 +108,16 @@ public:
                     float ph = float(int32_t(phase)) * float(M_PI / 2147483648.0);
                     s = std::polar(cfg.level, ph);
                     tx_on = true;
+                    if (idle > 0) underruns++;
                     idle = 0;
-                } else if (++idle > 240) {
+                } else if (playing && ++idle <= HOLD) {
+                    float ph = float(int32_t(phase)) * float(M_PI / 2147483648.0);
+                    s = std::polar(cfg.level, ph);           // hueco corto: sigue la portadora
+                } else if (playing) {
+                    playing = false;
                     tx_on = false;
+                    stopped_at = aclock;
+                    idle = 0;
                 }
                 ctl_delay.push_back(ctl);
                 int1.push(s, up1);
@@ -115,6 +131,8 @@ public:
 
 private:
     static constexpr int32_t FM_DEVIATION = 550000;  // igual que MMDVM-IQ con el SXceiver
+    static constexpr size_t PREBUF = AUDIO_RATE * 8 / 100;  // 80 ms de colchón en TX
+    static constexpr int HOLD = int(AUDIO_RATE * 6 / 100);   // hasta 60 ms de hueco con la portadora puesta
 
     struct TxSample {
         int16_t sample;
@@ -206,6 +224,9 @@ private:
     cf prev{1, 0};
     std::deque<uint8_t> ctl_delay;
     std::deque<TxSample> txq;
+    bool playing = false;
+    uint64_t aclock = 0, stopped_at = 0;
+    long underruns = 0;
     uint8_t pkt_ctl[PKT_SAMPLES];
     int16_t pkt_smp[PKT_SAMPLES];
     unsigned npkt = 0;

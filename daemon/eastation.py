@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2571,7 +2571,7 @@ def rf_channels(c, demo=False):
     for i in insts:
         h = lv.get(i["name"]) or {}; last = LAST_RF.get(i["name"])
         chans.append({"name": i["name"], "label": MODE_LABEL.get(i["name"], "MMDVM"), "tx": i["tx"], "rx": i["rx"],
-                      "level_dbfs": h.get("level_dbfs"), "on_air": bool(h.get("tx")),
+                      "level_dbfs": h.get("level_dbfs"), "on_air": bool(h.get("tx")), "tx_gaps": h.get("tx_gaps"),
                       "last": last if last and time.time() - last["t"] < 3600 else None})
     out.update(center_tx=ctx, center_rx=crx, fs=st.get("fs") or HUB_FS, channels=chans,
                tx_late=st.get("tx_late"), spectrum=spec)
