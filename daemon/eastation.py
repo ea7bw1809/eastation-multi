@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.4"
+VERSION = "0.3.5"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2274,9 +2274,9 @@ def apply_mode(cfg, new_mode=None):
         except OSError: pass
         systemctl("enable", DMR_UNITS["hub"]); ok, msg = systemctl("restart", DMR_UNITS["hub"])
         if not ok: return False, "no arranca ea-sdrhub: " + msg[:200]
-        for _ in range(30):                       # esperar a que el hub tenga el SXceiver
+        for _ in range(60):                       # esperar a que el hub tenga el SXceiver (al encender tarda más)
             if os.path.exists(HUB_STATUS): break
-            time.sleep(0.3)
+            time.sleep(0.5)
         else: return False, "ea-sdrhub no responde: mira su log en Modo y DMR → Ver log"
         steps.append("SXceiver repartido (ea-sdrhub)")
     if mode in ("tetra", "both"):
@@ -3428,6 +3428,17 @@ def main():
     if not a.demo:
         try: ensure_hosts_script()
         except Exception: pass
+    if not a.demo and radio_mode(cfg.data) != "tetra":
+        # al encender, systemd arranca los canales MMDVM a la vez que el repartidor (ea-sdrhub), antes de que
+        # tenga el SXceiver, y se quedan parados: el panel vuelve a montar el modo en orden cuando ya está todo
+        def boot_apply():
+            time.sleep(8)
+            try:
+                ok, msg = apply_mode(cfg)
+                S.emit("config", text=("Modo de radio montado al arrancar: " if ok else "No se pudo montar el modo al arrancar: ") + str(msg)[:200])
+            except Exception as e:
+                S.emit("config", text="No se pudo montar el modo al arrancar: " + str(e)[:200])
+        threading.Thread(target=boot_apply, daemon=True).start()
     if not a.demo and not engine_wanted(cfg.data) and engine_status(cfg.data["engine"]["unit"]) == "active":
         _systemctl("stop", cfg.data["engine"]["unit"])      # systemd la arranca al encender aunque no haya radio
     DMRINST = DmrInstaller(cfg)
