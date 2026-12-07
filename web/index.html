@@ -580,7 +580,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       </div></div>
       <div class="mmsec" id="secYsf"><h3>YSF / C4FM</h3><div class="form chf" style="margin-bottom:10px"><label>TX YSF (MHz)<input id="cfYSFTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX YSF (MHz)<input id="cfYSFRx" type="number" step="0.0125" inputmode="decimal"></label></div>
         <div class="form">
-          <label>Reflector al arrancar<input id="yStart" placeholder="p. ej. ES ADER o FCS00120"><span class="hint">Nombre o número del reflector YSF, o sala FCS. Vacío = ninguno</span></label>
+          <label>Reflector al arrancar<input id="yStart" list="ysfList" autocomplete="off" placeholder="Escribe para buscar: ADER, EUROPE…"><datalist id="ysfList"></datalist><span class="hint" id="yStartH">Elige de la lista (escribe para filtrar) o pon una sala FCS. Vacío = ninguno</span></label>
           <label>Desconectar tras (min)<input id="yInact" type="number" min="0" max="600"><span class="hint">Sin actividad en RF. 0 = nunca</span></label>
         </div>
         <label class="sw" style="margin-top:8px"><input type="checkbox" id="yRev"><span>Volver al reflector de arranque tras ese tiempo</span></label>
@@ -1070,6 +1070,14 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
   if(ls.dataset.k!==want.map(w=>w[0]).join()){ls.dataset.k=want.map(w=>w[0]).join();ls.innerHTML=want.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}
   $('#mdSlots').innerHTML=MD.mode==='tetra'?'':mmCards();
   mdBand()}
+let YR=null;
+async function ysfLoad(){
+  if(!YR){try{YR=(await(await fetch('api/dmr/ysf-reflectors')).json()).reflectors||[]}catch(e){YR=[]}}
+  const esc=x=>String(x).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+  $('#ysfList').innerHTML=YR.map(r=>`<option value="${esc(r.name)}">${esc(r.id)} · ${esc(r.desc)}</option>`).join('');
+  const v=$('#yStart').value.trim();
+  if(/^\d+$/.test(v)){const r=YR.find(x=>x.id===v.padStart(5,'0'));if(r)$('#yStart').value=r.name}
+  $('#yStartH').textContent=YR.length?TR('Elige de la lista (escribe para filtrar) o pon una sala FCS. Vacío = ninguno')+' · '+YR.length+' '+TR('reflectores'):TR('Sin lista de reflectores todavía: escribe el nombre (p. ej. ES-ADER) o una sala FCS')}
 let BM=null;
 async function bmLoad(){
   if(!BM){try{BM=(await(await fetch('api/dmr/masters')).json()).masters||[]}catch(e){BM=[]}}
@@ -1091,7 +1099,7 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
-  const y=d.ysf||{};$('#yStart').value=y.startup||'';$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
+  const y=d.ysf||{};$('#yStart').value=y.startup||'';ysfLoad();$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
   const nx=d.nxdn||{};$('#nId').value=nx.id||'';$('#nRan').value=nx.ran??1;$('#nStatic').value=nx.static||'';
   MDlay=d.layout==='multi'?'multi':'single';const cf=d.chan_freqs||{};
   [['DMR','dmr'],['YSF','ysf'],['NXDN','nxdn']].forEach(([M,k])=>{const f=cf[k]||{};$('#cf'+M+'Tx').value=f.tx_freq_hz?mhz(f.tx_freq_hz):'';$('#cf'+M+'Rx').value=f.rx_freq_hz?mhz(f.rx_freq_hz):''});

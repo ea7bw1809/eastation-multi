@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1649,6 +1649,43 @@ def ensure_hosts_script():
             if engine_status(DMR_UNITS[u]) == "active": systemctl("restart", DMR_UNITS[u])
     threading.Thread(target=run, daemon=True).start()
 
+YSF_HOSTS = "/opt/eastation/dmr/YSFHosts.json"
+FCS_ROOMS = "/opt/eastation/dmr/FCSRooms.txt"
+
+def ysf_reflectors(demo=False):
+    """Reflectores YSF con el nombre tal como lo busca YSFGateway para Startup (findByName:
+    «PAÍS-NOMBRE» o «XX-NOMBRE», en mayúsculas y hasta 16 caracteres) y las salas FCS."""
+    if demo:
+        return [{"id": "32027", "name": "ES-ADER", "desc": "Associacio"}, {"id": "00140", "name": "ES-EA0", "desc": "EA0"},
+                {"id": "00007", "name": "EU-EUROPELINK", "desc": "Europelink"}, {"id": "FCS00120", "name": "FCS00120", "desc": "FCS"}]
+    out = []
+    try:
+        with open(YSF_HOSTS, encoding="utf-8") as f: refl = json.load(f).get("reflectors") or []
+        for r in refl:
+            try:
+                nm = ("XX-" + r["name"]) if r.get("use_xx_prefix") else (str(r.get("country") or "") + "-" + r["name"])
+                out.append({"id": str(r.get("designator") or ""), "name": nm.upper()[:16].strip(),
+                            "desc": str(r.get("description") or "")[:40]})
+            except (KeyError, TypeError): continue
+    except Exception: pass
+    out.sort(key=lambda x: x["name"])
+    try:
+        with open(FCS_ROOMS, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.match(r"\s*(FCS\d{5})[;,\s]+(.*)", line)
+                if m: out.append({"id": m.group(1), "name": m.group(1), "desc": m.group(2).strip(" ;")[:40]})
+    except OSError: pass
+    return out
+
+def ysf_startup_name(v):
+    """Startup de YSFGateway: si se escribió el número del reflector (p. ej. 32027), pasarlo a su nombre."""
+    v = str(v or "").strip()
+    if not v.isdigit(): return v.upper() if not v.upper().startswith("FCS") else v.upper()
+    want = v.zfill(5)
+    for r in ysf_reflectors():
+        if r["id"] == want: return r["name"]
+    return v
+
 def engine_wanted(c):
     """¿Tiene sentido que corra el motor TETRA? Sin radio (backend None) solo llena el log
     con miles de avisos "entity Phy not found" por segundo y se come la CPU."""
@@ -2119,7 +2156,7 @@ def dmr_files(c, mode):
     if mm["ysf"] and "ysf" in carrier:
         y = d.get("ysf") or {}
         net = [("InactivityTimeout", int(y.get("inactivity_min") or 10)), ("Reconnect", 1), ("Revert", bool(y.get("revert"))), ("Debug", 0)]
-        if str(y.get("startup") or "").strip(): net.insert(0, ("Startup", str(y["startup"]).strip()))
+        if str(y.get("startup") or "").strip(): net.insert(0, ("Startup", ysf_startup_name(y["startup"])))
         files["ysfgateway.ini"] = _ini([
             ("General", [("Callsign", cs), ("Suffix", "RPT"), ("Id", did), ("RptAddress", "127.0.0.1"), ("RptPort", 3200),
                          ("LocalAddress", "127.0.0.1"), ("LocalPort", 4200), ("WiresXCommandPassthrough", bool(y.get("wiresx_passthrough"))),
@@ -2831,6 +2868,8 @@ class Handler(BaseHTTPRequestHandler):
                 "simultaneous": {"ok": True, "model": "demo"}, "install": None, "slots": {}}
             st["errors"] = dmr_errors(self.cfg.data)
             return self._send(200, st)
+        if p == "/api/dmr/ysf-reflectors":
+            return self._send(200, {"reflectors": ysf_reflectors(self.demo)})
         if p == "/api/dmr/masters":
             return self._send(200, {"masters": bm_masters(self.demo)})
         if p == "/api/dmr/log":
