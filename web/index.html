@@ -403,13 +403,14 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
     <button data-v="st"><i>▥</i>Estadísticas</button>
     <button data-v="rf"><i>∿</i>RF en directo</button>
     <div class="grp">Configuración</div>
-    <button data-v="red"><i>⇄</i>Red y perfiles</button>
-    <button data-v="radio"><i>⌁</i>Radio</button>
     <button data-v="modo"><i>◈</i>Modo y DMR</button>
-    <button data-v="adj"><i>⬡</i>Celda</button>
-    <button data-v="timers"><i>◷</i>Temporizadores</button>
+    <button data-v="radio"><i>⌁</i>Radio</button>
     <button data-v="nx"><i>▭</i>Pantalla Nextion</button>
-    <button data-v="svc"><i>✦</i>Servicios TETRA</button>
+    <div class="grp">Ajustes TETRA</div>
+    <button data-v="red" data-tetra><i>⇄</i>Red y perfiles</button>
+    <button data-v="adj" data-tetra><i>⬡</i>Celda</button>
+    <button data-v="timers" data-tetra><i>◷</i>Temporizadores</button>
+    <button data-v="svc" data-tetra><i>✦</i>Servicios</button>
     <div class="grp">Sistema</div>
     <button data-v="sys"><i>⚙</i>Sistema</button>
     <button data-v="wifi"><i>⌔</i>Wi-Fi</button>
@@ -507,6 +508,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
 
 <!-- RADIO -->
 <section class="view" id="v-radio">
+  <div class="alertbad" style="border-color:var(--acc2);color:var(--txt,#e6edf7);background:rgba(59,139,255,.1);margin:0 0 12px"><b style="color:var(--acc2)">ⓘ <span>Radio es común a todos los modos.</span></b> <span>El SDR, la corrección ppm y las ganancias valen también para DMR, YSF y NXDN. Las frecuencias de esta pestaña son las de TETRA; las de DMR, YSF y NXDN se ponen en Modo y DMR.</span></div>
   <div class="grid g2">
     <div class="card"><h3>Frecuencias</h3>
       <div class="form">
@@ -820,8 +822,6 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
 
 <!-- SERVICIOS -->
 <section class="view" id="v-svc">
-  <div class="alertbad" style="border-color:var(--acc2);color:var(--txt,#e6edf7);background:rgba(59,139,255,.1);margin:0 0 12px"><b style="color:var(--acc2)">ⓘ <span>Solo para TETRA.</span></b> <span>Estos servicios los da la BTS TETRA y solo funcionan con walkies TETRA, en los modos TETRA y TETRA + DMR · YSF · NXDN. No afectan a DMR, YSF ni NXDN.</span></div>
-  <div class="alertbad" id="svcOff" hidden style="border-color:var(--warn);color:var(--warn);background:rgba(255,181,71,.1);margin:0 0 12px"><b>⚠ <span>Ahora la BTS TETRA está parada</span></b> <span>(modo DMR · YSF · NXDN): estos servicios no funcionan hasta que vuelvas a un modo con TETRA en Modo y DMR.</span></div>
   <div class="hint" style="margin-bottom:12px">Funciones extra del motor de radio. Todas vienen apagadas; al guardar se aplican en caliente si el motor puede.</div>
   <div class="grid g2">
     <div class="card"><h3>Control remoto desde el walkie (U-STATUS)</h3>
@@ -1039,11 +1039,16 @@ const ago=t=>{const s=Date.now()/1000-t;return s<60?Math.floor(s)+' s':s<3600?Ma
 const mhz=hz=>(hz/1e6).toFixed(4);
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)}
 
+/* avisos en las pestañas de ajustes TETRA */
+$$('#nav [data-tetra]').forEach(b=>{const v=$('#v-'+b.dataset.v);if(!v)return;
+  const d=document.createElement('div');d.innerHTML=`<div class="alertbad" style="border-color:var(--acc2);color:var(--txt,#e6edf7);background:rgba(59,139,255,.1);margin:0 0 12px"><b style="color:var(--acc2)">ⓘ <span>Solo para TETRA.</span></b> <span>Estos ajustes son de la BTS TETRA y solo afectan a los walkies TETRA. DMR, YSF y NXDN se configuran en Modo y DMR.</span></div>
+  <div class="alertbad tetraOff" hidden style="border-color:var(--warn);color:var(--warn);background:rgba(255,181,71,.1);margin:0 0 12px"><b>⚠ <span>Ahora la BTS TETRA está parada</span></b> <span>(modo DMR · YSF · NXDN): estos ajustes se guardan, pero no se notarán hasta que vuelvas a un modo con TETRA en Modo y DMR.</span></div>`;
+  v.insertBefore(d,v.firstChild)});
 /* navegación */
 function go(v,push){const b=$(`#nav [data-v="${v}"]`);if(!b)return;
   $$('#nav [data-v]').forEach(x=>x.classList.toggle('on',x===b));
   $$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));
-  $('#vTitle').textContent=b.textContent.replace(/^\W+/,'').trim();document.body.classList.remove('nav-open');
+  $('#vTitle').textContent=(b.hasAttribute('data-tetra')?'TETRA · ':'')+b.textContent.replace(/^\W+/,'').trim();document.body.classList.remove('nav-open');
   if(push!==false){try{history.replaceState(null,'','#'+v)}catch(e){}}
   if(v==='act')loadLog();
   const L={lh:lhLoad,st:stLoad,upd:upLoad,wifi:()=>wfLoad(),svc:svFill,modo:mdLoad}[v];if(L)setTimeout(L,0);   // datos de la pestaña al entrar (también desde enlaces #)
@@ -1287,7 +1292,7 @@ function onEvent(ev){
 function render(){
   if(!ST)return;const c=CFG||ST.config;
   const eng=ST.engine,md=MODE();
-  {const so=$('#svcOff');if(so)so.hidden=md!=='dmr';}
+  $$('.tetraOff').forEach(x=>x.hidden=md!=='dmr');
   if(md==='dmr'){$('#engTxt').textContent='Modo MMDVM';$('#engDot').className='dot ok'}
   else if(eng!=='active'&&eng!=='demo'&&!((c.rf||{}).enabled)&&!((c.multicell||{}).enabled)){$('#engTxt').textContent='Radio desactivada';$('#engDot').className='dot warn'}
   else{$('#engTxt').textContent=(eng==='active'?'BTS en el aire':eng==='demo'?'BTS (demo)':'BTS '+eng)+(md==='both'?' + MMDVM':'');
