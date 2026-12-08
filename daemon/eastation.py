@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -549,7 +549,7 @@ class LastHeard:
         cols = "id," + ",".join(self.FIELDS)
         with self.lock:
             if unique:
-                sql = (f"SELECT {cols}, n FROM calls JOIN (SELECT MAX(id) AS mid, COUNT(*) AS n FROM calls{w} GROUP BY issi)"
+                sql = (f"SELECT {cols}, n FROM calls JOIN (SELECT MAX(id) AS mid, COUNT(*) AS n FROM calls{w} GROUP BY {self.WHO})"
                        f" ON id = mid ORDER BY id DESC LIMIT ?")
             else:
                 sql = f"SELECT {cols}, 1 FROM calls{w} ORDER BY id DESC LIMIT ?"
@@ -563,38 +563,47 @@ class LastHeard:
     def clear(self):
         with self.lock: self.db.execute("DELETE FROM calls"); self.db.commit()
 
-    def stats(self, period="7d"):
-        """Resumen del historial: totales, quién habla más, TG, países, horas y días."""
+    MODE_SQL = {"dmr": "mode = 'dmr'", "ysf": "mode = 'ysf'", "nxdn": "mode = 'nxdn'", "tetra": "COALESCE(mode,'') = ''"}
+    WHO = "COALESCE(NULLIF(UPPER(callsign),''), issi)"      # una persona = un indicativo (aunque tenga DMR ID, ISSI…)
+
+    def stats(self, period="7d", mode=""):
+        """Resumen del historial: totales, quién habla más, TG y salas, países, horas y días. mode: dmr/ysf/nxdn/tetra."""
         now = time.time(); lt = time.localtime(now)
         midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
         since = {"hoy": midnight, "7d": midnight - 6 * 86400, "30d": midnight - 29 * 86400}.get(period, 0)
-        W = " WHERE start >= ?"; A = (since,)
+        mw = (" AND " + self.MODE_SQL[mode]) if mode in self.MODE_SQL else ""
+        W = " WHERE start >= ?" + mw; A = (since,); K = self.WHO
         q = lambda sql, a=A: self.db.execute(sql, a).fetchall()
         with self.lock:
-            n, secs, users, ccs = q(f"SELECT COUNT(*), COALESCE(SUM(dur),0), COUNT(DISTINCT issi),"
+            n, secs, users, ccs = q(f"SELECT COUNT(*), COALESCE(SUM(dur),0), COUNT(DISTINCT {K}),"
                                    f" COUNT(DISTINCT NULLIF(cc,'')) FROM calls{W}")[0]
             rf = q(f"SELECT COUNT(*) FROM calls{W} AND source='rf'")[0][0]
-            longest = q(f"SELECT callsign, cc, country, dur, gssi, start FROM calls{W} ORDER BY dur DESC LIMIT 1")
-            top = q(f"SELECT c.issi, COUNT(*) n, SUM(c.dur) t, l.callsign, l.name, l.city, l.country, l.cc"
-                    f" FROM calls c JOIN calls l ON l.id = (SELECT MAX(id) FROM calls WHERE issi = c.issi)"
-                    f" WHERE c.start >= ? GROUP BY c.issi ORDER BY n DESC, t DESC LIMIT 15")
-            tgs = q(f"SELECT gssi, COUNT(*), SUM(dur), COUNT(DISTINCT issi) FROM calls{W} GROUP BY gssi ORDER BY 2 DESC LIMIT 12")
-            countries = q(f"SELECT cc, MAX(country), COUNT(*), COUNT(DISTINCT issi) FROM calls{W}"
+            longest = q(f"SELECT callsign, cc, country, dur, gssi, start, COALESCE(mode,'') FROM calls{W} ORDER BY dur DESC LIMIT 1")
+            top = q(f"SELECT k, COUNT(*) n, SUM(dur) t, MAX(id) FROM (SELECT id, dur, {K} AS k FROM calls{W})"
+                    f" GROUP BY k ORDER BY n DESC, t DESC LIMIT 15")
+            info = {r[0]: r[1:] for r in q(f"SELECT id, issi, callsign, name, city, country, cc FROM calls WHERE id IN "
+                                            f"({','.join(str(int(x[3])) for x in top) or '0'})", ())}
+            top = [(info[x[3]][0], x[1], x[2]) + tuple(info[x[3]][1:]) + (sorted(set(m for (m,) in q(
+                f"SELECT DISTINCT COALESCE(mode,'') FROM calls{W} AND {K} = ?", A + (x[0],)))),) for x in top if x[3] in info]
+            tgs = q(f"SELECT gssi, COUNT(*), SUM(dur), COUNT(DISTINCT {K}), COALESCE(mode,'') FROM calls{W}"
+                    f" GROUP BY COALESCE(mode,''), gssi ORDER BY 2 DESC LIMIT 15")
+            countries = q(f"SELECT cc, MAX(country), COUNT(*), COUNT(DISTINCT {K}) FROM calls{W}"
                           f" GROUP BY cc ORDER BY 3 DESC LIMIT 20")
             hours = dict(q(f"SELECT CAST(strftime('%H', start, 'unixepoch', 'localtime') AS INTEGER), COUNT(*)"
                            f" FROM calls{W} GROUP BY 1"))
             days = dict(q(f"SELECT strftime('%Y-%m-%d', start, 'unixepoch', 'localtime'), COUNT(*)"
                           f" FROM calls{W} GROUP BY 1"))
+            modes = dict(q(f"SELECT COALESCE(NULLIF(mode,''),'tetra'), COUNT(*) FROM calls WHERE start >= ? GROUP BY 1"))
         ndays = {"hoy": 1, "7d": 7, "30d": 30}.get(period)
         if ndays is None:                                   # todo: desde el primer día con datos
             first = min(days) if days else time.strftime("%Y-%m-%d", lt)
             ndays = max(1, min(366, int((midnight - time.mktime(time.strptime(first, "%Y-%m-%d"))) // 86400) + 1))
         day_list = [time.strftime("%Y-%m-%d", time.localtime(midnight - i * 86400 + 43200)) for i in range(ndays - 1, -1, -1)]
-        return {"period": period, "passes": n, "seconds": round(secs), "users": users, "countries_n": ccs,
+        return {"period": period, "mode": mode if mode in self.MODE_SQL else "", "modes": modes, "passes": n, "seconds": round(secs), "users": users, "countries_n": ccs,
                 "rf": rf, "red": n - rf, "avg": round(secs / n, 1) if n else 0,
-                "longest": dict(zip(("callsign", "cc", "country", "dur", "gssi", "start"), longest[0])) if longest else None,
-                "top": [dict(zip(("issi", "count", "seconds", "callsign", "name", "city", "country", "cc"), r)) for r in top],
-                "tgs": [dict(zip(("gssi", "count", "seconds", "users"), r)) for r in tgs],
+                "longest": dict(zip(("callsign", "cc", "country", "dur", "gssi", "start", "mode"), longest[0])) if longest else None,
+                "top": [dict(zip(("issi", "count", "seconds", "callsign", "name", "city", "country", "cc", "modes"), r)) for r in top],
+                "tgs": [dict(zip(("gssi", "count", "seconds", "users", "mode"), r)) for r in tgs],
                 "countries": [dict(zip(("cc", "country", "count", "users"), r)) for r in countries],
                 "hours": [hours.get(h, 0) for h in range(24)],
                 "days": [{"day": d, "count": days.get(d, 0)} for d in day_list]}
@@ -2748,6 +2757,27 @@ class DmrInstaller:
 
 DMRINST = None
 
+YSF_ROOM = {}       # pasarela YSF ("ysf", "ysf2"…) -> sala conectada (None = sin sala), según su log
+
+def ysf_room_from_log(line):
+    """Sala de un mensaje del log de YSFGateway. Devuelve (True, sala|None) si el mensaje cambia la sala."""
+    t = str(line)
+    if re.search(r"Disconnect|isconnecting|Unlink|Link has failed", t): return True, None
+    m = re.search(r'(?:onnect(?:ion)? to|Linked to)\s+\S+\s+-\s+"([^"]+)"', t)
+    if m: return True, m.group(1).strip()
+    m = re.search(r"(?:onnect(?:ion)? to|Linked to)\s+(FCS\d{3,5})", t)
+    if m: return True, m.group(1)
+    return False, None
+
+def ysf_room(inst):
+    """Sala YSF en la que está la pasarela del canal (la del log o, si aún no hay, la de arranque)."""
+    if inst in YSF_ROOM: return YSF_ROOM[inst] or "Sin sala"
+    d = CFG.data["dmr"]
+    if inst in ("ysf", "main"): st = (d.get("ysf") or {}).get("startup", "")
+    else:
+        i = next((x for x in mm_instances(CFG.data) if x["name"] == inst), None); st = ((i or {}).get("net") or {}).get("startup", "")
+    return ysf_startup_name(st) if str(st or "").strip() else ""
+
 class DmrListener:
     """Lee la actividad que publican por MQTT los MMDVM-Host de cada canal (eastation-host-<canal>/json)."""
     def __init__(self): self.proc = None
@@ -2757,12 +2787,17 @@ class DmrListener:
             if radio_mode(CFG.data) == "tetra" or not shutil.which("mosquitto_sub"):
                 time.sleep(10); continue
             try:
-                self.proc = subprocess.Popen(["mosquitto_sub", "-h", "127.0.0.1", "-v", "-t", "+/json"],
+                self.proc = subprocess.Popen(["mosquitto_sub", "-h", "127.0.0.1", "-v", "-t", "+/json", "-t", "+/log"],
                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
                 for line in self.proc.stdout:
                     try:
                         topic, _, payload = line.partition(" ")
-                        if not topic.startswith("eastation-host-"): continue
+                        if topic.startswith("eastation-ysfgw") and topic.endswith("/log"):
+                            g = topic.split("/")[0][len("eastation-ysfgw"):].lstrip("-") or "ysf"
+                            ch, room = ysf_room_from_log(payload)
+                            if ch: YSF_ROOM[g] = room
+                            continue
+                        if not topic.startswith("eastation-host-") or not topic.endswith("/json"): continue
                         self.handle(json.loads(payload), topic[len("eastation-host-"):-len("/json")])
                     except Exception: pass
             except Exception: pass
@@ -2782,8 +2817,8 @@ class DmrListener:
                 tgt = next((k for k, v in REMOTE_DGID.items() if v == dgi), None)
                 if tgt: remote_mode_request(tgt, "ysf", cs, cs)
             if act in ("start", "late_entry") and cs:
-                dg = y.get("dg-id"); refl = str(y.get("reflector") or "").strip()
-                S.mm_start(key("ysf"), cs, refl or (f"DG-ID {dg}" if dg not in (None, "") else "YSF"), src, "ysf", callsign=cs.split("-")[0].split("/")[0])
+                dg = y.get("dg-id"); room = ysf_room("ysf" if base else inst)
+                S.mm_start(key("ysf"), cs, room or (f"DG-ID {dg}" if dg not in (None, "") else "YSF"), src, "ysf", callsign=cs.split("-")[0].split("/")[0])
             elif act in ("end", "lost", "rejected", "timeout"):
                 if src == "rf" and y.get("ber") is not None: LAST_RF[rk("ysf")] = {"cs": cs, "ber": y.get("ber"), "t": time.time()}
                 S.mm_end(key("ysf"))
@@ -3393,7 +3428,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, TDB.history(issi, hours))
         if p == "/api/stats":
             per = parse_qs(u.query).get("period", ["7d"])[0]
-            return self._send(200, LH.stats(per if per in ("hoy", "7d", "30d", "todo") else "7d"))
+            md = parse_qs(u.query).get("mode", [""])[0]
+            return self._send(200, LH.stats(per if per in ("hoy", "7d", "30d", "todo") else "7d", md))
         if p == "/api/lastheard":
             qs = parse_qs(u.query); g = lambda k, d="": qs.get(k, [d])[0]
             try: lim = max(1, min(500, int(g("limit", "100"))))
