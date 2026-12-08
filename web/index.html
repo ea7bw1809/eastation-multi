@@ -783,7 +783,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <pre class="log" id="nxOut" hidden></pre>
     </div>
     <div class="card"><h3>Qué se muestra</h3>
-      <p class="hint" style="margin-bottom:12px">Un comando Nextion por línea. Usa los nombres de página y objetos de tu diseño (.tft) y estas variables:</p>
+      <p class="hint" style="margin-bottom:12px">Funciona en todos los modos: en DMR, YSF y NXDN muestra quién habla, el TG o la sala, el modo y la frecuencia del canal. Un comando Nextion por línea. Usa los nombres de página y objetos de tu diseño (.tft) y estas variables:</p>
       <div class="tgs" id="nxVars" style="margin-bottom:14px"></div>
       <label>En reposo (se repite cada pocos segundos)<textarea id="nxIdle" rows="6" spellcheck="false"></textarea></label>
       <label style="margin-top:10px">Al empezar una llamada o cambiar quien habla<textarea id="nxCs" rows="5" spellcheck="false"></textarea></label>
@@ -1659,8 +1659,8 @@ const NX_MAP=[['#nxIdle','on_idle'],['#nxCs','on_call_start'],['#nxTick','on_cal
 function fillNx(nx){$('#nxEn').checked=!!nx.enabled;$('#nxPort').value=nx.port;$('#nxBaud').value=String(nx.baud);$('#nxRef').value=nx.refresh_secs;$('#nxEnc').value=nx.encoding||'latin-1';
   $('#nxPost').value=nx.post_call_secs??20;$('#nxSdsS').value=nx.sds_secs??15;$('#nxEmS').value=nx.emergency_secs??25;$('#nxLc').value=nx.sds_line_chars??30;
   NX_MAP.forEach(([i,k])=>$(i).value=(nx[k]||[]).join('\n'))}
-const NX_TPL={on_idle:['page 0','t_ip.txt="IP: {ip:.18}"','t_temp.txt="{temp}°C"','t_volt.txt="{volt}"','t_hora.txt="{time}"','t_fecha.txt="{date}"','t_mcc.txt="MCC:{mcc} MNC:{mnc}"','t_hist1.txt="{hist1:.50}"','t_hist2.txt="{hist2:.50}"'],
-  on_call_start:['page 1','t_freq.txt="{freq_line:.45}"','t_main.txt="{callsign}  {name:.22}"','t_pais.txt="{pais:.20}"','t_provincia.txt="{region:.25}"','t_tipo.txt="{tipo:.25}"','t_mcc_p1.txt="MCC:{mcc} MNC:{mnc}"','t_tg.txt="TG: {gssi}"','t_log1.txt="{log1:.50}"','t_log2.txt="{log2:.50}"','t_log3.txt="{log3:.50}"','t_log4.txt="{log4:.50}"','t_log5.txt="{log5:.50}"'],
+const NX_TPL={on_idle:['page 0','t_ip.txt="IP: {ip:.18}"','t_temp.txt="{temp}°C"','t_volt.txt="{volt}"','t_hora.txt="{time}"','t_fecha.txt="{date}"','t_mcc.txt="{net_line:.30}"','t_hist1.txt="{hist1:.50}"','t_hist2.txt="{hist2:.50}"'],
+  on_call_start:['page 1','t_freq.txt="{freq_line:.45}"','t_main.txt="{callsign}  {name:.22}"','t_pais.txt="{pais:.20}"','t_provincia.txt="{region:.25}"','t_tipo.txt="{tipo:.25}"','t_mcc_p1.txt="{net_line:.30}"','t_tg.txt="TG: {gssi}"','t_log1.txt="{log1:.50}"','t_log2.txt="{log2:.50}"','t_log3.txt="{log3:.50}"','t_log4.txt="{log4:.50}"','t_log5.txt="{log5:.50}"'],
   on_call_tick:['t_hora.txt="{time_s}  {elapsed} s  {temp}°C"'],
   on_call_end:['t_tipo.txt="Fin · {dur} s"','t_log1.txt="{log1:.50}"','t_log2.txt="{log2:.50}"','t_log3.txt="{log3:.50}"','t_log4.txt="{log4:.50}"','t_log5.txt="{log5:.50}"'],
   on_sds:['page 4','t_sfreq.txt="{freq_line:.45}"','t_sds.txt="{callsign}  {name:.22}"','t_hora.txt="{date} {time}"','t_smg.txt="{sds1}"','t_smg2.txt="{sds2}"','t_smg3.txt="{sds3}"','t_smg4.txt="{sds4}"','t_smg5.txt="{sds5}"'],
@@ -1668,7 +1668,7 @@ const NX_TPL={on_idle:['page 0','t_ip.txt="IP: {ip:.18}"','t_temp.txt="{temp}°C
 const NX_VARS=[['callsign','indicativo que habla'],['name','nombre (users.csv)'],['issi','ISSI'],['gssi','TG'],['ts','timeslot'],['source','RF o RED'],['dur','duración (fin)'],['text','texto del SDS'],['dst','destino SDS'],
  ['station_callsign','indicativo de la estación'],['station_name','nombre de la estación'],['location','ubicación'],['profile','perfil activo'],['mcc','MCC'],['mnc','MNC'],['freq_dl','frecuencia DL'],['freq_ul','frecuencia UL'],
  ['ip','IP de la Pi'],['temp','temperatura'],['time','hora'],['date','fecha'],['online','terminales online'],['calls_today','llamadas hoy'],
- ['pais','país (por prefijo)'],['region','provincia (users.csv) o zona EA'],['tipo','tipo de llamada'],['time_s','hora con segundos'],['elapsed','segundos de llamada'],['volt','voltaje de la Pi'],['freq_line','DL y UL'],
+ ['pais','país (por prefijo)'],['region','provincia (users.csv) o zona EA'],['tipo','tipo de llamada'],['time_s','hora con segundos'],['elapsed','segundos de llamada'],['volt','voltaje de la Pi'],['freq_line','DL y UL (en DMR/YSF/NXDN: TX y RX del canal)'],['mode','modo: TETRA, DMR, YSF, NXDN'],['net_line','MCC/MNC en TETRA; modo y CC en DMR/YSF/NXDN'],
  ['hist1','último tráfico'],['hist2','penúltimo tráfico'],['log1','historial 1…5 (log1…log5)'],['sds1','línea 1…5 del SDS (sds1…sds5)']];
 $('#nxTpl').onclick=()=>{NX_MAP.forEach(([i,k])=>$(i).value=NX_TPL[k].join('\n'));$('#nxRef').value=5;$('#nxPost').value=20;$('#nxSdsS').value=15;$('#nxEmS').value=25;$('#nxLc').value=30;toast('Plantilla EA8DLF cargada (pulsa Guardar)')};
 async function nxTest(body){if(DEMO){toast('Demo: en la Pi esto se envía a la pantalla');return}

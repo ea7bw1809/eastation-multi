@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -28,11 +28,11 @@ NEXTION_EA8DLF = {
     "enabled": False, "port": "/dev/serial0", "baud": 9600, "refresh_secs": 5, "encoding": "latin-1",
     "post_call_secs": 20, "sds_secs": 15, "emergency_secs": 25, "sds_line_chars": 30,
     "on_idle": ['page 0', 't_ip.txt="IP: {ip:.18}"', 't_temp.txt="{temp}°C"', 't_volt.txt="{volt}"',
-                't_hora.txt="{time}"', 't_fecha.txt="{date}"', 't_mcc.txt="MCC:{mcc} MNC:{mnc}"',
+                't_hora.txt="{time}"', 't_fecha.txt="{date}"', 't_mcc.txt="{net_line:.30}"',
                 't_hist1.txt="{hist1:.50}"', 't_hist2.txt="{hist2:.50}"'],
     "on_call_start": ['page 1', 't_freq.txt="{freq_line:.45}"', 't_main.txt="{callsign}  {name:.22}"',
                       't_pais.txt="{pais:.20}"', 't_provincia.txt="{region:.25}"', 't_tipo.txt="{tipo:.25}"',
-                      't_mcc_p1.txt="MCC:{mcc} MNC:{mnc}"', 't_tg.txt="TG: {gssi}"',
+                      't_mcc_p1.txt="{net_line:.30}"', 't_tg.txt="TG: {gssi}"',
                       't_log1.txt="{log1:.50}"', 't_log2.txt="{log2:.50}"', 't_log3.txt="{log3:.50}"',
                       't_log4.txt="{log4:.50}"', 't_log5.txt="{log5:.50}"'],
     "on_call_tick": ['t_hora.txt="{time_s}  {elapsed} s  {temp}°C"'],
@@ -3022,6 +3022,8 @@ class Nextion:
         vals.update({k: str(v).replace('"', "'") for k, v in (extra or {}).items()})
         out = []; enc = self.c.get("encoding") or "latin-1"
         for cmd in cmds:
+            # pantallas guardadas con la plantilla antigua: la línea MCC/MNC pasa a ser la de red/modo
+            cmd = cmd.replace("MCC:{mcc} MNC:{mnc}", "{net_line}")
             try: line = cmd.format_map(_SafeVars(vals)).strip()
             except (ValueError, IndexError, KeyError): line = cmd.strip()
             if not line: continue
@@ -3053,6 +3055,18 @@ class Nextion:
              "freq_line": f"DL {dl:.4f}  UL {ul:.4f} MHz",
              "online": sum(1 for t in S.terminals.values() if t.get("online")), "calls_today": S.calls_today,
              "elapsed": int(time.time() - self.call["since"]) if self.call.get("since") else 0}
+        # modos MMDVM: qué modos hay, sus frecuencias y la línea de red
+        mode = radio_mode(c); insts = mm_instances(c, mode) if mode != "tetra" else []
+        mml = "+".join(MODE_LABEL[k] for k, on in mm_modes(c).items() if on) if insts else ""
+        tet = f'MCC:{c["network"]["mcc"]} MNC:{c["network"]["mnc"]}'
+        v["mode"] = {"tetra": "TETRA", "dmr": mml or "MMDVM", "both": "TETRA+" + (mml or "MMDVM")}.get(mode, mode)
+        v["net_line"] = tet if mode == "tetra" else (f"{mml} · CC{c['dmr'].get('colour_code', 1)}" if mode == "dmr" else f"{tet} + {mml}")
+        if mode == "dmr" and insts:
+            if len(insts) == 1:
+                i = insts[0]; v["freq_line"] = f"TX {i['tx']/1e6:.4f}  RX {i['rx']/1e6:.4f} MHz"
+                v["freq_dl"], v["freq_ul"] = f"{i['tx']/1e6:.4f}", f"{i['rx']/1e6:.4f}"
+            else:
+                v["freq_line"] = "  ".join(f"{MODE_LABEL[i['name']]} {i['tx']/1e6:.4f}" for i in insts)
         h = list(self.hist)
         for i in range(1, 6): v[f"log{i}"] = h[i - 1] if len(h) >= i else ""
         v["hist1"], v["hist2"] = v["log1"], v["log2"]
@@ -3069,7 +3083,17 @@ class Nextion:
              "ts": ev.get("ts", ""), "dur": ev.get("dur", ""), "source": src, "text": txt[:160],
              "dst": ev.get("dst", ""), "pais": u.get("country") or pais_de(cs),
              "region": u.get("region") or u.get("city") or zona_de(cs), "city": u.get("city", ""),
-             "tipo": f"Grupo · {src}"}
+             "tipo": f"Grupo · {src}", "mode": "TETRA"}
+        m = ev.get("mode")
+        if m in MODE_LABEL:                       # pase de DMR, YSF o NXDN
+            c = self.cfg.data; lab = MODE_LABEL[m]
+            d["mode"] = lab
+            d["tipo"] = (f"DMR TS{ev.get('ts')} · {src}" if m == "dmr" and ev.get("ts") else f"{lab} · {src}")
+            d["net_line"] = f"{lab} · CC{c['dmr'].get('colour_code', 1)}" if m == "dmr" else lab
+            i = next((x for x in mm_instances(c) if x["modes"].get(m)), None)
+            if i:
+                d["freq_line"] = f"{lab} TX {i['tx']/1e6:.4f}  RX {i['rx']/1e6:.4f}"
+                d["freq_dl"], d["freq_ul"] = f"{i['tx']/1e6:.4f}", f"{i['rx']/1e6:.4f}"
         for i in range(1, 6): d[f"sds{i}"] = lines[i - 1] if len(lines) >= i else ""
         return d
 
@@ -3096,7 +3120,8 @@ class Nextion:
                     elif k == "call_end":
                         self.calls = max(0, self.calls - 1)
                         d = self.ev_vars(ev)
-                        self.hist.appendleft(f'{time.strftime("%H:%M")} {d["callsign"]} TG{d["gssi"]} {d["dur"]}s')
+                        pre = "" if d["mode"] == "TETRA" else d["mode"] + " "
+                        self.hist.appendleft(f'{time.strftime("%H:%M")} {pre}{d["callsign"]} TG{d["gssi"]} {d["dur"]}s')
                         if not self.calls:
                             if self.state == "call":
                                 self.send(c["on_call_end"], dict(self.call, dur=d["dur"]))
@@ -3357,6 +3382,10 @@ class Handler(BaseHTTPRequestHandler):
                     ev = {"kind": body["event"], "callsign": "EA0DM1", "issi": "1000001", "gssi": "214",
                           "ts": 2, "source": "rf", "text": "Prueba de EA Station con un texto largo para ver varias lineas", "dst": "214", "dur": 4.2}
                     if "on_" + body["event"] not in NX_EVENTS: return self._send(400, {"error": "evento"})
+                    mm = [k for k, on in mm_modes(self.cfg.data).items() if on]
+                    if radio_mode(self.cfg.data) == "dmr" and mm and body["event"] in ("call_start", "call_end"):
+                        ev.update(mode=mm[0], callsign="EA7BW", issi="2147001",
+                                  gssi={"dmr": "214", "ysf": "EUROPELINK", "nxdn": "21465"}[mm[0]])
                     sent = NX.send(NX.c["on_" + body["event"]], NX.ev_vars(ev))
                     NX.state = "sds"; NX.until = time.time() + 15
                 else:
