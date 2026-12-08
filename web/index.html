@@ -685,11 +685,12 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <label>DMR ID autorizados<input id="rmDmr" placeholder="p. ej. 2147630"></label>
       <label>Indicativos YSF autorizados<input id="rmYsf" placeholder="p. ej. EA7BW"></label>
       <label>NXDN ID autorizados<input id="rmNxdn" placeholder="p. ej. 12345"></label>
+      <label>Número para DMR y NXDN<input id="rmBase" type="number" min="100" placeholder="9970"><span class="hint">Se usan este y los dos siguientes. No uses 9990 (Parrot), 4000, 5000 ni 9999: los usan las redes</span></label>
     </div>
     <div style="overflow-x:auto"><table class="rftb"><thead><tr><th>Para pasar a</th><th>TETRA (SDS al ISSI 9999)</th><th>DMR (llamada privada)</th><th>YSF (DG-ID de TX)</th><th>NXDN (grupo)</th></tr></thead><tbody>
-      <tr><td><b>TETRA</b></td><td><code>MODO TETRA</code></td><td>9990</td><td>90</td><td>9990</td></tr>
-      <tr><td><b>DMR · YSF · NXDN</b></td><td><code>MODO MMDVM</code></td><td>9991</td><td>91</td><td>9991</td></tr>
-      <tr><td><b>TETRA + DMR · YSF · NXDN</b> <span class="hint">(Pi 4/5)</span></td><td><code>MODO MULTI</code></td><td>9992</td><td>92</td><td>9992</td></tr>
+      <tr><td><b>TETRA</b></td><td><code>MODO TETRA</code></td><td class="rmc0">9970</td><td>90</td><td class="rmc0">9970</td></tr>
+      <tr><td><b>DMR · YSF · NXDN</b></td><td><code>MODO MMDVM</code></td><td class="rmc1">9971</td><td>91</td><td class="rmc1">9971</td></tr>
+      <tr><td><b>TETRA + DMR · YSF · NXDN</b> <span class="hint">(Pi 4/5)</span></td><td><code>MODO MULTI</code></td><td class="rmc2">9972</td><td>92</td><td class="rmc2">9972</td></tr>
     </tbody></table></div>
     <div class="hint" style="margin-top:8px">Haz un PTT corto (1-2 s). En YSF pon el DG-ID de TX en 90, 91 o 92 solo para la orden y vuelve luego al tuyo. En TETRA también vale <code>MODO TETRA</code> cuando estás en TETRA + MMDVM. Se guarda con «Guardar y aplicar».</div>
   </div>
@@ -1221,7 +1222,7 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
-  const rm=d.remote_mode||{};$('#rmOn').checked=!!rm.enabled;$('#rmTetra').value=rm.tetra_issis||'';$('#rmDmr').value=rm.dmr_ids||'';$('#rmYsf').value=rm.ysf_calls||'';$('#rmNxdn').value=rm.nxdn_ids||'';
+  const rm=d.remote_mode||{};$('#rmOn').checked=!!rm.enabled;$('#rmTetra').value=rm.tetra_issis||'';$('#rmDmr').value=rm.dmr_ids||'';$('#rmYsf').value=rm.ysf_calls||'';$('#rmBase').value=rm.code_base||9970;rmCodes();$('#rmNxdn').value=rm.nxdn_ids||'';
   const y=d.ysf||{};$('#yStart').value=y.startup||'';ysfLoad();nxLoad();$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
   const nx=d.nxdn||{};$('#nId').value=nx.id||'';$('#nRan').value=nx.ran??1;$('#nStatic').value=nx.static||'';
   EXTRA=(d.extra||[]).map((x,i)=>({...x,from:i,net:{...(x.net||{})}}));
@@ -1249,6 +1250,9 @@ function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='bo
   $('#dBand').innerHTML=`TX DMR permitido: ${mhz(dl-252000)}–${mhz(dl+252000)} MHz (sin pisar ${mhz(dl)}) ${ok(tx,dl)?'✓':'<b style="color:var(--bad)">✗</b>'}<br>RX DMR permitido: ${mhz(ul-252000)}–${mhz(ul+252000)} MHz (sin pisar ${mhz(ul)}) ${ok(rx,ul)?'✓':'<b style="color:var(--bad)">✗</b>'}`}
 $$('#mdModes .mode').forEach(m=>m.onclick=()=>{if(m.classList.contains('off'))return;MDsel=m.dataset.mode;mdRender()});
 ['#dTx','#dRx','#dDup','#cfDMRTx','#cfDMRRx','#cfYSFTx','#cfYSFRx','#cfNXDNTx','#cfNXDNRx'].forEach(id=>$(id).addEventListener('input',mdBand));['#mDmr','#mYsf','#mNxdn'].forEach(id=>$(id).addEventListener('change',mdBand));$('#dDup').addEventListener('change',mdBand);
+function rmCodes(){const b=parseInt($('#rmBase').value,10)||9970,bad=[4000,5000,9990,9999].filter(x=>x>=b&&x<=b+2);
+  [0,1,2].forEach(i=>$$('.rmc'+i).forEach(e=>e.textContent=b+i));$('#rmBase').style.borderColor=bad.length?'var(--bad)':''}
+$('#rmBase').addEventListener('input',rmCodes);
 /* ---- canales (cada modo en su frecuencia, con modos repetidos) ---- */
 var EXTRA=[],CHED=null,CHMODE='dmr';
 const CHL={dmr:'DMR',ysf:'YSF',nxdn:'NXDN'},CHM={dmr:['DMR','#mDmr'],ysf:['YSF','#mYsf'],nxdn:['NXDN','#mNxdn']};
@@ -1336,7 +1340,7 @@ $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId')
   control_delay:$('#dCd').value,hub_lead_blocks:$('#dLead').value,tx_invert:$('#dTi').checked,rx_invert:$('#dRi').checked,cw_id:$('#dCw').checked,
   network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value,bm_api_key:$('#dNk').value},
   modes:{dmr:$('#mDmr').checked,ysf:$('#mYsf').checked,nxdn:$('#mNxdn').checked},
-  remote_mode:{enabled:$('#rmOn').checked,tetra_issis:$('#rmTetra').value,dmr_ids:$('#rmDmr').value,ysf_calls:$('#rmYsf').value,nxdn_ids:$('#rmNxdn').value},
+  remote_mode:{enabled:$('#rmOn').checked,tetra_issis:$('#rmTetra').value,dmr_ids:$('#rmDmr').value,ysf_calls:$('#rmYsf').value,nxdn_ids:$('#rmNxdn').value,code_base:$('#rmBase').value},
   ysf:{startup:$('#yStart').value,inactivity_min:$('#yInact').value,revert:$('#yRev').checked,wiresx_passthrough:$('#yWx').checked},
   nxdn:{id:$('#nId').value,ran:$('#nRan').value,static:$('#nStatic').value},layout:MDlay,
   extra:EXTRA.map(x=>({mode:x.mode,tx_mhz:mhz(x.tx_freq_hz),rx_mhz:mhz(x.rx_freq_hz),net:x.net,from:x.from??-1})),

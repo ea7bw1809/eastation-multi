@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.2"
+VERSION = "0.7.3"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -983,7 +983,7 @@ DEFAULT_CFG = {
                            "ysf": {"tx_freq_hz": 438300000, "rx_freq_hz": 430700000},
                            "nxdn": {"tx_freq_hz": 438400000, "rx_freq_hz": 430800000}},
             "ysf": {"startup": "", "inactivity_min": 10, "revert": False, "wiresx_passthrough": False},
-            "remote_mode": {"enabled": False, "tetra_issis": "", "dmr_ids": "", "ysf_calls": "", "nxdn_ids": ""},
+            "remote_mode": {"enabled": False, "tetra_issis": "", "dmr_ids": "", "ysf_calls": "", "nxdn_ids": "", "code_base": 9970},
             "nxdn": {"id": "", "ran": 1, "static": "", "startup": ""},
             # canales extra (solo «cada modo en su frecuencia»): otro DMR, YSF o NXDN con su frecuencia y su red
             "extra": [],
@@ -2050,7 +2050,13 @@ def _host_ip():
     except Exception: return "?"
 
 # ------------------------------------------------ cambiar de modo desde el walkie
-REMOTE_CODES = {"tetra": 9990, "mmdvm": 9991, "multi": 9992}      # DMR (llamada privada) y NXDN (grupo)
+# DMR (llamada privada) y NXDN (grupo): número base, base+1 y base+2. Por defecto 9970-9972: el 9990 es el
+# Parrot de BrandMeister/TGIF y el 4000, 5000 y 9999 también los usan las redes.
+REMOTE_RESERVED = {4000, 5000, 9990, 9999}
+def remote_codes(c=None):
+    try: b = int(((((c or CFG.data).get("dmr") or {}).get("remote_mode")) or {}).get("code_base") or 9970)
+    except (TypeError, ValueError, AttributeError): b = 9970
+    return {"tetra": b, "mmdvm": b + 1, "multi": b + 2}
 REMOTE_DGID = {"tetra": 90, "mmdvm": 91, "multi": 92}             # YSF: DG-ID de TX
 REMOTE_TO_MODE = {"tetra": "tetra", "mmdvm": "dmr", "multi": "both"}
 _remote_last = [0.0]
@@ -2835,7 +2841,7 @@ class DmrListener:
         if isinstance(n, dict):
             act = n.get("action"); src = "red" if n.get("source") == "network" else "rf"
             if act == "start" and src == "rf" and n.get("src_id"):
-                tgt = next((k for k, v in REMOTE_CODES.items() if str(v) == str(n.get("dst_id"))), None)
+                tgt = next((k for k, v in remote_codes().items() if str(v) == str(n.get("dst_id"))), None)
                 if tgt: remote_mode_request(tgt, "nxdn", str(n["src_id"]), n["src_id"])
             if act in ("start", "late_entry") and n.get("src_id"):
                 info = str(n.get("src_info") or "").strip(); cs = info.split()[0] if info else None
@@ -2851,7 +2857,7 @@ class DmrListener:
         if slot not in (1, 2): return
         src = "red" if d.get("source") == "network" else "rf"
         if act == "start" and src == "rf" and d.get("src_id") and d.get("group") != "yes":
-            tgt = next((k for k, v in REMOTE_CODES.items() if str(v) == str(d.get("dst_id"))), None)
+            tgt = next((k for k, v in remote_codes().items() if str(v) == str(d.get("dst_id"))), None)
             if tgt: remote_mode_request(tgt, "dmr", S.who(str(d["src_id"]))[0] if hasattr(S, "who") else str(d["src_id"]), d["src_id"])
         k = slot if base else f"{inst}:{slot}"
         if act in ("start", "late_entry") and d.get("src_id"):
@@ -3887,6 +3893,12 @@ class Handler(BaseHTTPRequestHandler):
                     if "enabled" in rmb: rm["enabled"] = bool(rmb["enabled"])
                     for k in ("tetra_issis", "dmr_ids", "ysf_calls", "nxdn_ids"):
                         if k in rmb: rm[k] = ", ".join(sorted(_idlist(rmb[k])))[:300]
+                    if str(rmb.get("code_base", "")).strip():
+                        cb = int(rmb["code_base"])
+                        if not 100 <= cb <= 9999997: raise ValueError("número para cambiar de modo: entre 100 y 9999997")
+                        bad = REMOTE_RESERVED & {cb, cb + 1, cb + 2}
+                        if bad: raise ValueError(f"número para cambiar de modo: el {min(bad)} lo usan las redes (Parrot, info…); elige otro")
+                        rm["code_base"] = cb
                 nw = b.get("network") or {}
                 for k in ("name", "host"):
                     if k in nw: d["network"][k] = str(nw[k]).strip()[:80]
