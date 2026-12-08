@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2028,6 +2028,14 @@ class WiFi:
         ok, out = _nm(["radio", "wifi", "on"])
         return ok, "Wi-Fi activada" if ok else out[-160:]
 
+    def radio_off(self):
+        """Apaga la Wi-Fi (se queda apagada al reiniciar). Solo con el cable conectado, para no perder el acceso."""
+        ok, out = _nm(["-t", "-f", "TYPE,STATE", "device"])
+        if not any(l.startswith("ethernet:connected") for l in (out or "").splitlines()):
+            return False, "Conecta el cable de red antes de apagar la Wi-Fi: sin cable perderías el acceso al panel"
+        ok, out = _nm(["radio", "wifi", "off"])
+        return ok, "Wi-Fi apagada. Se queda apagada al reiniciar; vuelve a activarla aquí cuando quieras" if ok else out[-160:]
+
 WIFI = WiFi()
 
 # ------------------------------------------------------- órdenes por SDS
@@ -3759,6 +3767,7 @@ class Handler(BaseHTTPRequestHandler):
                 ok, msg = WIFI.connect(ssid, pw, bool(body.get("hidden")))
             elif act == "forget": ok, msg = WIFI.forget(str(body.get("name", "")))
             elif act == "radio": ok, msg = WIFI.radio_on(str(body.get("country", "ES"))[:2].upper())
+            elif act == "radio-off": ok, msg = WIFI.radio_off()
             else: return self._send(404, {"error": "acción"})
             return self._send(200 if ok else 400, {"ok": ok, "msg": msg, "error": None if ok else msg})
         if p == "/api/terminals/forget":

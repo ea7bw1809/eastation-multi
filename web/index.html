@@ -916,7 +916,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
 <section class="view" id="v-wifi">
   <div class="grid g2">
     <div class="card"><h3>Conexión actual</h3><div class="hlst" id="wfSt"><span class="k">Estado</span><span>Cargando…</span></div>
-      <div class="btns"><button class="btn" id="wfRadio" hidden>Activar Wi-Fi (país ES)</button></div>
+      <div class="btns"><button class="btn" id="wfRadio" hidden>Activar Wi-Fi (país ES)</button><button class="btn d" id="wfOff" hidden>Apagar Wi-Fi</button></div>
       <div class="hint" id="wfMsg" style="margin-top:8px"></div></div>
     <div class="card"><h3>Redes guardadas</h3><div class="list" id="wfSaved"></div></div>
   </div>
@@ -2065,7 +2065,8 @@ async function wfLoad(rescan){
     ['Cable (Ethernet)',ed?(ed.state==='connected'?'<span class="ok">Conectado</span> '+esc((ed.ip||[]).join(' ')):'No conectado'):'—']];
   if(w.busy)rows.push(['En marcha',esc(w.busy)+'…']);
   $('#wfSt').innerHTML=rows.map(([k,v])=>`<span class="k">${k}</span><span>${v}</span>`).join('');
-  $('#wfRadio').hidden=w.radio==='enabled';$('#wfMsg').textContent=w.msg||w.scan_error||'';
+  $('#wfRadio').hidden=w.radio==='enabled';const eth=(w.devices||[]).some(x=>x.type==='ethernet'&&/^connected/.test(x.state||''));
+  $('#wfOff').hidden=w.radio!=='enabled';$('#wfOff').disabled=!eth;$('#wfOff').title=eth?'':TR('Conecta el cable de red para poder apagar la Wi-Fi');$('#wfMsg').textContent=w.msg||w.scan_error||'';
   $('#wfSaved').innerHTML=(w.saved||[]).map(c=>`<div class="row"><div class="main"><b>${esc(c.name)}</b><div class="sub">${c.device?'en uso':'guardada'} · conexión automática: ${c.auto==='yes'?'sí':'no'}</div></div><button class="btn d" style="padding:5px 10px" data-forget="${esc(c.name)}">Olvidar</button></div>`).join('')||'<div class="hint">Ninguna</div>';
   $$('[data-forget]').forEach(b=>b.onclick=async()=>{const n=b.dataset.forget;if(confirmBox(`¿Olvidar la red «${n}»?`+(wd&&wd.connection===n?' Es la que estás usando: la Raspberry se desconectará.':''))&&await post('api/wifi/forget',{name:n}))wfLoad()});
   const nets=w.networks||[];
@@ -2080,6 +2081,8 @@ $('#wfScan').onclick=()=>wfLoad(true);$('#wfOther').onclick=()=>wfJoin(null);$('
 $('#wfGo').onclick=async()=>{const ssid=$('#wfSsid').value.trim();if(!ssid){toast('Pon el nombre de la red');return}
   if(!confirmBox(`¿Conectar la Raspberry a «${ssid}»?`))return;
   if(await post('api/wifi/connect',{ssid,password:$('#wfPass').value,hidden:$('#wfHidden').checked})){$('#wfJoin').hidden=true;setTimeout(()=>wfLoad(),8000);setTimeout(()=>wfLoad(),20000)}};
+$('#wfOff').onclick=async()=>{if(!confirmBox(TR('¿Apagar la Wi-Fi? El panel seguirá por el cable. Se queda apagada al reiniciar hasta que la vuelvas a activar aquí.')))return;
+  if(await post('api/wifi/radio-off',{}))setTimeout(()=>wfLoad(true),2000)};
 $('#wfRadio').onclick=async()=>{if(await post('api/wifi/radio',{country:'ES'}))setTimeout(()=>wfLoad(true),3000)};
 
 
