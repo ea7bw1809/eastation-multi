@@ -1,0 +1,13 @@
+[Unit]
+Description=EA Station Multi - YSFGateway, canal %i
+After=network-online.target mosquitto.service
+Wants=network-online.target mosquitto.service
+
+[Service]
+WorkingDirectory=/opt/eastation/dmr
+ExecStart=/opt/eastation/dmr/bin/YSFGateway /etc/eastation/dmr/ysfgateway-%i.ini
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

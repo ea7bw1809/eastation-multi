@@ -77,6 +77,9 @@ main{padding:16px 20px 40px;max-width:1400px;margin:0 auto}
 .wave i{flex:1;max-width:6px;border-radius:3px;background:linear-gradient(var(--acc),var(--acc2));animation:w 1s ease-in-out infinite}
 @keyframes w{0%,100%{height:15%}50%{height:100%}}
 
+.chmodal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9000;padding:12px}
+.chmodal[hidden]{display:none}.chbox{width:560px;max-width:100%;max-height:92vh;overflow:auto}
+.chtb{width:100%}.chtb td,.chtb th{white-space:nowrap}.chtb .btn{padding:4px 10px}
 /* timeslots */
 .ts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .slot{border:1px solid var(--line);border-radius:12px;padding:12px;min-height:92px;background:rgba(255,255,255,.02);transition:.2s}
@@ -565,6 +568,13 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
         <div class="mode" data-layout="single"><b>Un canal</b><span>Todos los modos en la misma frecuencia: cambia solo al modo de quien habla, uno cada vez (como Pi-Star).</span></div>
         <div class="mode" data-layout="multi"><b>Cada modo en su frecuencia</b><span>Varios canales a la vez, uno por modo. Siempre dúplex y dentro de la banda del SXceiver.</span></div>
       </div>
+      <div id="chCard" class="chcard" hidden>
+        <h3 style="margin-top:14px">Canales <span class="r hint" id="chSub"></span></h3>
+        <div class="hint" style="margin-bottom:8px">Puedes repetir modo: dos DMR a redes distintas, dos YSF en salas distintas… El primero de cada modo usa los ajustes de su sección de abajo; los demás llevan su propia red. Indicativo, IDs, ganancias y ppm son los generales.</div>
+        <div style="overflow-x:auto"><table class="chtb"><thead><tr><th>Canal</th><th>TX (MHz)</th><th>RX (MHz)</th><th>Red</th><th></th></tr></thead><tbody id="chRows"></tbody></table></div>
+        <div class="btns"><button class="btn p" id="chAdd" type="button">+ Añadir canal</button><span class="hint" id="chLeft" style="align-self:center"></span></div>
+        <div class="hint">Los cambios se aplican al pulsar <b>Guardar y aplicar</b>.</div>
+      </div>
       <div class="form" style="margin-top:12px">
         <label>Indicativo<input id="dCs" style="text-transform:uppercase" placeholder="el de la estación"></label>
         <label>DMR ID<input id="dId" inputmode="numeric" placeholder="7 cifras"></label>
@@ -632,6 +642,24 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       </details>
       <div class="btns"><button class="btn p" id="dSave">Guardar y aplicar</button></div>
       <div class="alertbad" id="dErr" hidden></div>
+      <div id="chModal" class="chmodal" hidden><div class="card chbox">
+        <h3 id="chMt">Añadir canal</h3>
+        <div class="hint" style="margin:6px 0 4px">1 · Modo</div>
+        <div class="modes" id="chMode" style="grid-template-columns:1fr 1fr 1fr"><div class="mode" data-cm="dmr"><b>DMR</b><span></span></div><div class="mode" data-cm="ysf"><b>YSF</b><span>C4FM</span></div><div class="mode" data-cm="nxdn"><b>NXDN</b><span></span></div></div>
+        <div class="hint" style="margin:12px 0 4px">2 · Frecuencia <span id="chSug" style="color:var(--ok)"></span></div>
+        <div class="form" style="grid-template-columns:1fr 1fr"><label>TX (MHz)<input id="chTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX (MHz)<input id="chRx" type="number" step="0.0125" inputmode="decimal"></label></div>
+        <div class="hint" style="margin:12px 0 4px">3 · Red</div>
+        <div class="form" id="chNetDmr" style="grid-template-columns:1fr 1fr">
+          <label>Máster<select id="chMs"></select></label><label>Servidor<input id="chHost" placeholder="dirección del máster"></label>
+          <label>Puerto<input id="chPort" type="number" value="62031"></label><label>Contraseña<input id="chPw" type="password" autocomplete="new-password"></label>
+          <label>Nombre de la red<input id="chNm" placeholder="BrandMeister, TGIF…"></label><label>ESSID<input id="chEs" inputmode="numeric" maxlength="2" placeholder="01-99"><span class="hint">Tu DMR ID + estas 2 cifras: la red lo ve como otro hotspot tuyo</span></label>
+        </div>
+        <div class="form" id="chNetYsf"><label>Sala al arrancar<input id="chYs" list="ysfList" autocomplete="off" placeholder="Escribe para buscar: ADER, EUROPE…"></label></div>
+        <div class="form" id="chNetNx"><label>TG fijos<input id="chNs" placeholder="p. ej. 65000, 31010"></label></div>
+        <div class="hint" id="chBaseNote" style="margin-top:8px"></div>
+        <div class="alertbad" id="chErr" hidden></div>
+        <div class="btns"><button class="btn p" id="chOk" type="button">Añadir</button><button class="btn" id="chCancel" type="button">Cancelar</button></div>
+      </div></div>
     </div>
     <div>
       <div class="card"><h3>Instalación MMDVM <span class="r" id="mdInst"></span></h3>
@@ -1091,11 +1119,15 @@ const dmrLive=()=>Object.entries((ST&&ST.dmr)||{}).filter(([n,s])=>s).map(([n,s]
 const MMODES=()=>(((CFG||ST&&ST.config||{}).dmr||{}).modes)||{dmr:true};
 function mmCards(){const m=MMODES(),D=(ST&&ST.dmr)||{},L=[];
   if(m.dmr)L.push(['1','DMR TS1'],['2','DMR TS2']);if(m.ysf)L.push(['ysf','YSF']);if(m.nxdn)L.push(['nxdn','NXDN']);
+  const dd=((CFG||ST&&ST.config||{}).dmr)||{};if(dd.layout==='multi'){const cnt={dmr:1,ysf:1,nxdn:1};
+    (dd.extra||[]).forEach(x=>{if(!m[x.mode])return;cnt[x.mode]++;const n=x.mode+cnt[x.mode],lb={dmr:'DMR',ysf:'YSF',nxdn:'NXDN'}[x.mode]+' '+cnt[x.mode];
+      if(x.mode==='dmr')L.push([n+':1',lb+' TS1'],[n+':2',lb+' TS2']);else L.push([n,lb])})}
   return L.map(([k,lbl])=>{const s=D[k];return s?`<div class="slot dmr busy"><div class="n">${lbl} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${flag(s)}${esc(s.callsign)}</div><div class="x">${esc(tgTxt(s.gssi))}</div></div>`
     :`<div class="slot dmr"><div class="n">${lbl}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('')}
 let MDlay='single';
 function mmSecs(){$('#secDmr').hidden=!$('#mDmr').checked;$('#secYsf').hidden=!$('#mYsf').checked;$('#secNxdn').hidden=!$('#mNxdn').checked;
   const multi=MDlay==='multi';$$('.cfq').forEach(e=>e.style.display=multi?'none':'');$$('.chf').forEach(e=>e.style.display=multi?'':'none');
+  $('#chCard').hidden=!multi;if(multi&&typeof chRender==='function')chRender();
   $$('#mdLayout .mode').forEach(m=>m.classList.toggle('on',m.dataset.layout===MDlay));
   // con un canal, la red DMR solo tiene título si hay más secciones
   if(typeof mdBand==='function')mdBand()}
@@ -1109,7 +1141,7 @@ async function mdLoad(){
   else{try{MD=await(await fetch('api/dmr')).json()}catch(e){return}}
   if(MDsel===null)MDsel=MD.mode;mdRender();mdFill();
   clearTimeout(MDt);if($('#v-modo').classList.contains('on'))MDt=setTimeout(mdLoad,(MD.install&&MD.install.busy)?2000:5000)}
-function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
+function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};if(MDlay==='multi'&&typeof chRender==='function'&&mdFill._d)setTimeout(chRender,0);
   $('#mdModel').textContent=sim.model||'';
   $$('#mdModes .mode').forEach(m=>{const k=m.dataset.mode,off=k==='both'&&!sim.ok;
     m.classList.toggle('on',k===MDsel);m.classList.toggle('off',off);
@@ -1120,7 +1152,7 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
   if(MDsel==='both')why.push('Con TETRA + MMDVM el SXceiver reparte su banda de 600 kHz: los canales DMR, YSF y NXDN van a menos de 250 kHz de las frecuencias TETRA, y la potencia de TX se reparte entre todas las señales.');
   $('#mdWhy').textContent=why.join(' ');
   const MM=MD.modes||MMODES(),U=MD.units||{},nm={engine:'BTS TETRA',hub:'ea-sdrhub',...(MM.dmr?{gw:'DMRGateway'}:{}),...(MM.ysf?{ysf:'YSFGateway'}:{}),...(MM.nxdn?{nxdn:'NXDNGateway'}:{}),mqtt:'mosquitto'};
-  (MD.channels||[]).forEach(c=>{U['iq-'+c.name]=c.iq;nm['iq-'+c.name]='MMDVM-IQ'+(c.name==='main'?'':' '+c.name.toUpperCase());U['host-'+c.name]=c.host;nm['host-'+c.name]='MMDVM-Host'+(c.name==='main'?'':' '+c.name.toUpperCase())});
+  (MD.channels||[]).forEach(c=>{U['iq-'+c.name]=c.iq;nm['iq-'+c.name]='MMDVM-IQ'+(c.name==='main'?'':' '+(c.label||c.name.toUpperCase()));U['host-'+c.name]=c.host;nm['host-'+c.name]='MMDVM-Host'+(c.name==='main'?'':' '+(c.label||c.name.toUpperCase()))});
   $('#mdSvcs').innerHTML=Object.entries(nm).map(([k,n])=>`<span class="chip ${U[k]==='active'?'ok':(U[k]==='failed'?'bad':'')}">${U[k]==='active'?'●':'○'} ${n}</span>`).join('');
   const H=MD.installed||{},hv={'MMDVM-IQ':'MMDVM-IQ','MMDVM-Host':'MMDVM-Host',DMRGateway:'DMRGateway',YSFGateway:'YSFGateway',NXDNGateway:'NXDNGateway','ea-sdrhub':'ea-sdrhub',eahub_module:'módulo eahub',mosquitto:'mosquitto'};
   $('#mdHave').innerHTML=Object.entries(hv).map(([k,n])=>`<span class="chip ${H[k]?'ok':''}">${H[k]?'✓':'✗'} ${n}</span>`).join('');
@@ -1129,9 +1161,9 @@ function mdRender(){if(!MD)return;const sim=MD.simultaneous||{};
   $('#mdInstall').textContent=all?'Reinstalar / actualizar MMDVM':'Instalar MMDVM';$('#mdInstall').disabled=!!I.busy;
   $('#mdLog').hidden=!(I.busy||I.log);$('#mdLog').textContent=(I.log||'')+(I.result&&!I.busy?'\n→ '+I.result:'');
   if(I.busy)$('#mdLog').scrollTop=1e9;
-  const h=MD.hub;$('#mdHub').innerHTML=h?`SXceiver repartido: ${(h.fs/1000).toFixed(0)} kS/s · motor TETRA ${h.engine_connected?'<b style="color:var(--ok)">conectado</b>':'<b style="color:var(--bad)">sin conectar</b>'} · TX tarde ${h.tx_late} · errores SDR ${h.dev_rx_errors+h.dev_tx_errors}`+(h.channels||[]).map(c=>` · ${esc((c.name==='main'?'MMDVM':c.name.toUpperCase()))} ${c.modem?'<b style="color:var(--ok)">ok</b>':'<b style="color:var(--bad)">sin MMDVM-IQ</b>'}${c.tx_gaps?` <span style="color:var(--warn)">(${c.tx_gaps} ${TR('huecos TX')})</span>`:''}${c.tx?' <span class="tagx air">TX</span>':''}`).join('')
+  const h=MD.hub;$('#mdHub').innerHTML=h?`SXceiver repartido: ${(h.fs/1000).toFixed(0)} kS/s · motor TETRA ${h.engine_connected?'<b style="color:var(--ok)">conectado</b>':'<b style="color:var(--bad)">sin conectar</b>'} · TX tarde ${h.tx_late} · errores SDR ${h.dev_rx_errors+h.dev_tx_errors}`+(h.channels||[]).map(c=>` · ${esc((c.name==='main'?'MMDVM':c.name.replace(/^([a-z]+)(\d*)$/,(a,b,n)=>b.toUpperCase()+(n?' '+n:''))))} ${c.modem?'<b style="color:var(--ok)">ok</b>':'<b style="color:var(--bad)">sin MMDVM-IQ</b>'}${c.tx_gaps?` <span style="color:var(--warn)">(${c.tx_gaps} ${TR('huecos TX')})</span>`:''}${c.tx?' <span class="tagx air">TX</span>':''}`).join('')
     :((MD.mode==='both'||(MD.mode==='dmr'&&MD.layout==='multi'))?'ea-sdrhub no responde':'—');
-  const chs=MD.channels||[];if(chs.length&&MD.mode!=='tetra')$('#mdHub').innerHTML+='<br>'+chs.map(c=>`${c.name==='main'?'Canal':c.name.toUpperCase()}: TX ${mhz(c.tx)} · RX ${mhz(c.rx)} MHz <span class="hint">(MMDVM-IQ ${c.iq==='active'?'●':'○'} MMDVM-Host ${c.host==='active'?'●':'○'})</span>`).join('<br>');
+  const chs=MD.channels||[];if(chs.length&&MD.mode!=='tetra')$('#mdHub').innerHTML+='<br>'+chs.map(c=>`${c.name==='main'?'Canal':esc(c.label||c.name.toUpperCase())}: TX ${mhz(c.tx)} · RX ${mhz(c.rx)} MHz <span class="hint">(MMDVM-IQ ${c.iq==='active'?'●':'○'} MMDVM-Host ${c.host==='active'?'●':'○'})</span>`).join('<br>');
   const ls=$('#mdLogUnit'),want=chs.flatMap(c=>[['host-'+c.name,'MMDVM-Host'+(c.name==='main'?'':' '+c.name.toUpperCase())],['iq-'+c.name,'MMDVM-IQ'+(c.name==='main'?'':' '+c.name.toUpperCase())]]).concat([['gw','DMRGateway'],['ysf','YSFGateway'],['nxdn','NXDNGateway'],['hub','ea-sdrhub'],['mqtt','mosquitto']]);
   if(ls.dataset.k!==want.map(w=>w[0]).join()){ls.dataset.k=want.map(w=>w[0]).join();ls.innerHTML=want.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}
   $('#mdSlots').innerHTML=MD.mode==='tetra'?'':mmCards();
@@ -1191,11 +1223,12 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   const rm=d.remote_mode||{};$('#rmOn').checked=!!rm.enabled;$('#rmTetra').value=rm.tetra_issis||'';$('#rmDmr').value=rm.dmr_ids||'';$('#rmYsf').value=rm.ysf_calls||'';$('#rmNxdn').value=rm.nxdn_ids||'';
   const y=d.ysf||{};$('#yStart').value=y.startup||'';ysfLoad();nxLoad();$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
   const nx=d.nxdn||{};$('#nId').value=nx.id||'';$('#nRan').value=nx.ran??1;$('#nStatic').value=nx.static||'';
+  EXTRA=(d.extra||[]).map((x,i)=>({...x,from:i,net:{...(x.net||{})}}));
   MDlay=d.layout==='multi'?'multi':'single';const cf=d.chan_freqs||{};
   [['DMR','dmr'],['YSF','ysf'],['NXDN','nxdn']].forEach(([M,k])=>{const f=cf[k]||{};$('#cf'+M+'Tx').value=f.tx_freq_hz?mhz(f.tx_freq_hz):'';$('#cf'+M+'Rx').value=f.rx_freq_hz?mhz(f.rx_freq_hz):''});
   mmSecs();mdBand()}
 function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='both',dl=c.rf.dl_freq_hz,ul=dl+c.rf.duplex_hz;
-  if(MDlay==='multi'){const ch=[['DMR','#mDmr'],['YSF','#mYsf'],['NXDN','#mNxdn']].filter(([M,id])=>$(id).checked).map(([M])=>({M,tx:parseFloat($('#cf'+M+'Tx').value)*1e6,rx:parseFloat($('#cf'+M+'Rx').value)*1e6}));
+  if(MDlay==='multi'){const ch=chList().map(x=>({M:x.label,tx:x.tx,rx:x.rx}));
     let ctx,crx;if(both){ctx=dl;crx=ul}else if(ch.length){const mid=a=>(Math.min(...a)+Math.max(...a))/2;ctx=mid(ch.map(x=>x.tx));crx=mid(ch.map(x=>x.rx))}
     const ok=(f,c0)=>Math.abs(f-c0)<=252000,sep=ch.every((a,i)=>ch.every((b,j)=>i>=j||(Math.abs(a.tx-b.tx)>=25000&&Math.abs(a.rx-b.rx)>=25000)));
     const span=a=>a.length?(Math.max(...a)-Math.min(...a))/1000:0;
@@ -1215,6 +1248,81 @@ function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='bo
   $('#dBand').innerHTML=`TX DMR permitido: ${mhz(dl-252000)}–${mhz(dl+252000)} MHz (sin pisar ${mhz(dl)}) ${ok(tx,dl)?'✓':'<b style="color:var(--bad)">✗</b>'}<br>RX DMR permitido: ${mhz(ul-252000)}–${mhz(ul+252000)} MHz (sin pisar ${mhz(ul)}) ${ok(rx,ul)?'✓':'<b style="color:var(--bad)">✗</b>'}`}
 $$('#mdModes .mode').forEach(m=>m.onclick=()=>{if(m.classList.contains('off'))return;MDsel=m.dataset.mode;mdRender()});
 ['#dTx','#dRx','#dDup','#cfDMRTx','#cfDMRRx','#cfYSFTx','#cfYSFRx','#cfNXDNTx','#cfNXDNRx'].forEach(id=>$(id).addEventListener('input',mdBand));['#mDmr','#mYsf','#mNxdn'].forEach(id=>$(id).addEventListener('change',mdBand));$('#dDup').addEventListener('change',mdBand);
+/* ---- canales (cada modo en su frecuencia, con modos repetidos) ---- */
+var EXTRA=[],CHED=null,CHMODE='dmr';
+const CHL={dmr:'DMR',ysf:'YSF',nxdn:'NXDN'},CHM={dmr:['DMR','#mDmr'],ysf:['YSF','#mYsf'],nxdn:['NXDN','#mNxdn']};
+function chList(){const L=[];
+  ['dmr','ysf','nxdn'].forEach(k=>{if($(CHM[k][1]).checked)L.push({k,mode:k,base:true,label:CHL[k],tx:parseFloat($('#cf'+CHM[k][0]+'Tx').value)*1e6,rx:parseFloat($('#cf'+CHM[k][0]+'Rx').value)*1e6})});
+  const cnt={dmr:1,ysf:1,nxdn:1};
+  EXTRA.forEach((x,i)=>{if(!$(CHM[x.mode][1]).checked)return;cnt[x.mode]++;L.push({k:x.mode+cnt[x.mode],mode:x.mode,idx:i,label:CHL[x.mode]+' '+cnt[x.mode],tx:x.tx_freq_hz,rx:x.rx_freq_hz,net:x.net})});
+  return L}
+const chMax=()=>{if(MD&&MD.max_channels)return MD.max_channels;const m=((MD&&MD.simultaneous)||{}).model||'';return /Pi (5|500)/.test(m)?6:/Pi 4/.test(m)?4:2};
+function chNet(c){if(c.base){if(c.mode==='dmr')return esc(($('#dNn').value||'DMR')+' · '+($('#dNh').value||'—'))+' <span class="hint">('+TR('ajustes de abajo')+')</span>';
+    if(c.mode==='ysf')return esc($('#yStart').value||'—')+' <span class="hint">('+TR('ajustes de abajo')+')</span>';return esc($('#nStatic').value||'—')+' <span class="hint">('+TR('ajustes de abajo')+')</span>'}
+  const n=c.net||{};if(c.mode==='dmr')return esc((n.name||'DMR')+' · '+(n.host||'—')+' · ESSID '+(n.essid||'—'));if(c.mode==='ysf')return esc(n.startup||'—');return esc(n.static||'—')}
+function chRender(){const L=chList(),mx=chMax(),col={dmr:'#2be3b5',ysf:'#b48cff',nxdn:'#ffb547'};
+  $('#chRows').innerHTML=L.map(c=>`<tr><td><b style="color:${col[c.mode]}">● ${esc(c.label)}</b></td><td>${isNaN(c.tx)?'—':mhz(c.tx)}</td><td>${isNaN(c.rx)?'—':mhz(c.rx)}</td><td>${chNet(c)}</td>
+    <td><button class="btn" type="button" data-che="${c.base?'b:'+c.mode:'x:'+c.idx}" aria-label="Editar">✎</button> <button class="btn d" type="button" data-chd="${c.base?'b:'+c.mode:'x:'+c.idx}" aria-label="Quitar">✕</button></td></tr>`).join('')||`<tr><td colspan="5" class="hint">${TR('Sin canales: pulsa «Añadir canal»')}</td></tr>`;
+  $('#chSub').textContent=`${(MD&&MD.simultaneous&&MD.simultaneous.model)||''} · ${L.length} ${TR('de')} ${mx} ${TR('canales')}`;
+  $('#chAdd').disabled=L.length>=mx;$('#chLeft').textContent=L.length>=mx?TR('Esta Raspberry no admite más canales'):(mx-L.length)+' '+TR('canal(es) libre(s) en esta Pi');
+  $$('[data-che]').forEach(b=>b.onclick=()=>chOpen(b.dataset.che));
+  $$('[data-chd]').forEach(b=>b.onclick=()=>{const [t,v]=b.dataset.chd.split(':');
+    if(t==='x')EXTRA.splice(+v,1);else{const ex=EXTRA.findIndex(x=>x.mode===v);
+      if(ex>=0){const x=EXTRA.splice(ex,1)[0];$('#cf'+CHM[v][0]+'Tx').value=mhz(x.tx_freq_hz);$('#cf'+CHM[v][0]+'Rx').value=mhz(x.rx_freq_hz);
+        if(v==='ysf')$('#yStart').value=x.net.startup||'';if(v==='nxdn')$('#nStatic').value=x.net.static||'';
+        if(v==='dmr')toast(TR('El siguiente DMR pasa a ser el primero: revisa su red en la sección DMR'))}
+      else $(CHM[v][1]).checked=false}
+    mmSecs()})}
+function chSuggest(){const L=chList().filter(c=>!isNaN(c.tx)&&!isNaN(c.rx));
+  if(!L.length){const dl=(CFG||ST.config).rf.dl_freq_hz;return {tx:dl+100000,rx:dl+(CFG||ST.config).rf.duplex_hz+100000}}
+  const sh=L[0].rx-L[0].tx,tx=L.map(c=>c.tx),mid=(Math.min(...tx)+Math.max(...tx))/2;
+  for(let k=0;k<=12;k++)for(const s of k?[1,-1]:[1]){const f=Math.round((mid+s*k*25000)/12500)*12500,all=tx.concat([f]);
+    if(tx.every(t=>Math.abs(t-f)>=50000)&&Math.max(...all)-Math.min(...all)<=300000)return {tx:f,rx:f+sh}}
+  for(let k=1;k<=20;k++)for(const s of [1,-1]){const f=Math.round((mid+s*k*25000)/12500)*12500,all=tx.concat([f]);
+    if(tx.every(t=>Math.abs(t-f)>=25000)&&Math.max(...all)-Math.min(...all)<=500000)return {tx:f,rx:f+sh,edge:true}}
+  return {tx:mid,rx:mid+sh}}
+function chModeUI(){$$('#chMode .mode').forEach(m=>m.classList.toggle('on',m.dataset.cm===CHMODE));
+  const base=CHED&&CHED.base,first=!CHED&&!$(CHM[CHMODE][1]).checked;
+  $('#chNetDmr').hidden=CHMODE!=='dmr';$('#chNetYsf').hidden=CHMODE!=='ysf';$('#chNetNx').hidden=CHMODE!=='nxdn';
+  $('#chEs').parentElement.hidden=!!(base||first);
+  $('#chBaseNote').textContent=base||first?TR('Es el primer canal de este modo: usa los ajustes de su sección (lo que pongas aquí se copia allí).'):'';
+  if(CHMODE==='dmr'){const ms=$('#chMs');ms.innerHTML=$('#dNm').innerHTML;ms.value=[...ms.options].some(o=>o.value===$('#chHost').value)?$('#chHost').value:($('#chHost').value?'*':'')}
+  if(!CHED&&!$('#chEs').value){const used=new Set([$('#dSuf').value||'00'].concat(EXTRA.filter(x=>x.mode==='dmr').map(x=>x.net.essid)));
+    for(let i=1;i<100;i++){const e=String(i).padStart(2,'0');if(!used.has(e)){$('#chEs').value=e;break}}}}
+$$('#chMode .mode').forEach(m=>m.onclick=()=>{if(CHED)return;CHMODE=m.dataset.cm;chModeUI()});
+$('#chMs').onchange=e=>{const v=e.target.value;if(v&&v!=='*'){$('#chHost').value=v;$('#chPort').value=62031;if(!$('#chNm').value.trim())$('#chNm').value='BrandMeister'}else if(v==='*')$('#chHost').focus()};
+function chOpen(ref){CHED=null;$('#chErr').hidden=true;['#chHost','#chPw','#chNm','#chEs','#chYs','#chNs'].forEach(i=>$(i).value='');$('#chPort').value=62031;
+  if(ref){const [t,v]=ref.split(':');
+    if(t==='b'){CHED={base:true,mode:v};CHMODE=v;const M=CHM[v][0];$('#chTx').value=$('#cf'+M+'Tx').value;$('#chRx').value=$('#cf'+M+'Rx').value;
+      if(v==='dmr'){$('#chHost').value=$('#dNh').value;$('#chPort').value=$('#dNp').value||62031;$('#chPw').value=$('#dNw').value;$('#chNm').value=$('#dNn').value}
+      if(v==='ysf')$('#chYs').value=$('#yStart').value;if(v==='nxdn')$('#chNs').value=$('#nStatic').value}
+    else{const x=EXTRA[+v];CHED={idx:+v,mode:x.mode};CHMODE=x.mode;$('#chTx').value=mhz(x.tx_freq_hz);$('#chRx').value=mhz(x.rx_freq_hz);const n=x.net||{};
+      $('#chHost').value=n.host||'';$('#chPort').value=n.port||62031;$('#chPw').value=n.password||'';$('#chNm').value=n.name||'';$('#chEs').value=n.essid||'';$('#chYs').value=n.startup||'';$('#chNs').value=n.static||''}
+    $('#chMt').textContent=TR('Editar canal');$('#chOk').textContent=TR('Guardar');$('#chSug').textContent=''}
+  else{const g=chSuggest();$('#chTx').value=mhz(g.tx);$('#chRx').value=mhz(g.rx);$('#chMt').textContent=TR('Añadir canal');$('#chOk').textContent=TR('Añadir');
+    $('#chSug').textContent=g.edge?TR('(propuesta: la siguiente libre; queda en el borde de la banda)'):TR('(propuesta: la siguiente libre, zona buena)')}
+  $$('#chMode .mode').forEach(m=>m.classList.toggle('off',!!CHED&&m.dataset.cm!==CHMODE));
+  chModeUI();$('#chModal').hidden=false}
+$('#chAdd').onclick=()=>chOpen(null);
+$('#chCancel').onclick=()=>{$('#chModal').hidden=true};
+$('#chOk').onclick=()=>{const tx=parseFloat($('#chTx').value),rx=parseFloat($('#chRx').value),err=$('#chErr');err.hidden=true;
+  const bad=m=>{err.textContent='⚠ '+m;err.hidden=false};
+  if(!(tx>=400&&tx<=480&&rx>=400&&rx<=480))return bad(TR('Frecuencias entre 400 y 480 MHz'));
+  const base=CHED?CHED.base:!$(CHM[CHMODE][1]).checked,k=CHMODE;
+  const others=chList().filter(c=>!(CHED&&((CHED.base&&c.base&&c.mode===CHED.mode)||(!CHED.base&&c.idx===CHED.idx))));
+  if(others.some(c=>Math.abs(c.tx-tx*1e6)<25000||Math.abs(c.rx-rx*1e6)<25000))return bad(TR('Tiene que estar a 25 kHz o más de los otros canales'));
+  if(base){const M=CHM[k][0];$(CHM[k][1]).checked=true;$('#cf'+M+'Tx').value=tx.toFixed(4);$('#cf'+M+'Rx').value=rx.toFixed(4);
+    if(k==='dmr'){if($('#chHost').value.trim())$('#dNh').value=$('#chHost').value.trim();$('#dNp').value=$('#chPort').value||62031;if($('#chPw').value)$('#dNw').value=$('#chPw').value;if($('#chNm').value)$('#dNn').value=$('#chNm').value;bmLoad()}
+    if(k==='ysf')$('#yStart').value=$('#chYs').value;if(k==='nxdn')$('#nStatic').value=$('#chNs').value}
+  else{const net=k==='dmr'?{name:$('#chNm').value.trim(),host:$('#chHost').value.trim(),port:+$('#chPort').value||62031,password:$('#chPw').value,essid:$('#chEs').value.trim()}
+      :k==='ysf'?{startup:$('#chYs').value.trim()}:{static:$('#chNs').value.trim()};
+    if(k==='dmr'){if(!net.host)return bad(TR('Falta el servidor (máster)'));if(!/^\d{2}$/.test(net.essid))return bad(TR('ESSID de 2 cifras (01-99)'));
+      const used=[$('#dSuf').value||'00'].concat(EXTRA.filter((x,i)=>x.mode==='dmr'&&!(CHED&&i===CHED.idx)).map(x=>x.net.essid));if(used.includes(net.essid))return bad(TR('Ese ESSID ya lo usa otro canal DMR'))}
+    const o={mode:k,tx_freq_hz:Math.round(tx*1e6),rx_freq_hz:Math.round(rx*1e6),net};
+    if(CHED)EXTRA[CHED.idx]={...EXTRA[CHED.idx],...o};else{if(chList().length>=chMax())return bad(TR('Esta Raspberry no admite más canales'));EXTRA.push({...o,from:-1})}}
+  $('#chModal').hidden=true;mmSecs();toast(TR('Canal listo: pulsa «Guardar y aplicar»'))};
+['#dNn','#dNh','#yStart','#nStatic'].forEach(id=>$(id).addEventListener('input',()=>{if(MDlay==='multi')chRender()}));
+['#cfDMRTx','#cfDMRRx','#cfYSFTx','#cfYSFRx','#cfNXDNTx','#cfNXDNRx'].forEach(id=>$(id).addEventListener('input',()=>{if(MDlay==='multi')chRender()}));
 $('#mdApply').onclick=async()=>{if(!MDsel)return;
   const lbl={tetra:'TETRA',dmr:'DMR · YSF · NXDN',both:'TETRA + DMR · YSF · NXDN'}[MDsel];
   if(!confirmBox('¿Cambiar el modo de radio a '+lbl+'? La radio se corta unos segundos.'))return;
@@ -1230,6 +1338,7 @@ $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId')
   remote_mode:{enabled:$('#rmOn').checked,tetra_issis:$('#rmTetra').value,dmr_ids:$('#rmDmr').value,ysf_calls:$('#rmYsf').value,nxdn_ids:$('#rmNxdn').value},
   ysf:{startup:$('#yStart').value,inactivity_min:$('#yInact').value,revert:$('#yRev').checked,wiresx_passthrough:$('#yWx').checked},
   nxdn:{id:$('#nId').value,ran:$('#nRan').value,static:$('#nStatic').value},layout:MDlay,
+  extra:EXTRA.map(x=>({mode:x.mode,tx_mhz:mhz(x.tx_freq_hz),rx_mhz:mhz(x.rx_freq_hz),net:x.net,from:x.from??-1})),
   chan_freqs:{dmr:{tx_mhz:$('#cfDMRTx').value,rx_mhz:$('#cfDMRRx').value},ysf:{tx_mhz:$('#cfYSFTx').value,rx_mhz:$('#cfYSFRx').value},nxdn:{tx_mhz:$('#cfNXDNTx').value,rx_mhz:$('#cfNXDNRx').value}}};
   const err=$('#dErr');err.hidden=true;
   if(MDlay==='multi'&&window.BAND_BAD){err.textContent='⚠ '+TR('No se ha guardado: las frecuencias de los canales no caben en el SXceiver. Corrígelas (mira el aviso rojo de arriba) y vuelve a pulsar Guardar y aplicar.');err.hidden=false;$('#dBandWarn').scrollIntoView({behavior:'smooth',block:'center'});return}

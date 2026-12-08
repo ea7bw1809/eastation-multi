@@ -1,0 +1,13 @@
+[Unit]
+Description=EA Station Multi - NXDNGateway, canal %i
+After=network-online.target mosquitto.service
+Wants=network-online.target mosquitto.service
+
+[Service]
+WorkingDirectory=/opt/eastation/dmr
+ExecStart=/opt/eastation/dmr/bin/NXDNGateway /etc/eastation/dmr/nxdngateway-%i.ini
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
