@@ -2,7 +2,7 @@
 
 Diseño propio para pantallas Nextion de **480×320** (pensado para la **NX4832K035**; vale para cualquier 480×320 cambiando el *Device*). Lo maneja el panel de EA Station Multi con la plantilla **«EA Station 480×320»** (Pantalla Nextion → botón de plantilla → Guardar).
 
-Aquí no hay `.tft` compilado: se monta una vez en **Nextion Editor** (Windows, gratuito) con estas imágenes y esta tabla, y se compila. Si lo montas, sube el `.HMI` para que otros solo tengan que compilarlo para su modelo.
+**Proyecto listo:** `EA_Station_480x320.HMI` (montado para NX4832K035). Ábrelo en **Nextion Editor** (Windows, gratuito), elige tu modelo en *Device* si es otro de 480×320, pulsa *Compile* y *File → TFT file output*. Las secciones de abajo explican cómo está hecho, por si quieres montarlo desde cero o adaptarlo.
 
 ![voz](ejemplos/voz.png) ![reposo](ejemplos/reposo.png)
 
