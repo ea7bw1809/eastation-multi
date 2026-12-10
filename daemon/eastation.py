@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.4"
+VERSION = "0.7.5"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -65,6 +65,12 @@ NEXTION_EA480 = dict(NEXTION_EA8DLF, **{
     "on_emergency": ['page 3', 't_emerg_call.txt="{callsign} {name:.18}"', 'p_flag.pic={flag_pic}', 't_emerg_issi.txt="ISSI: {issi}"',
                      't_emerg_tg.txt="TG: {dst:.12}"', 't_emerg_gps.txt="GPS: --"', 't_ecalle.txt=""',
                      't_epob.txt="{region:.40}"', 't_emerg_hora.txt="{date} {time_s}"'],
+})
+# Versión 3,2" (400×240: NX4024T032 / NX4024K032): mismos objetos, 3 líneas de últimos pases
+NEXTION_EA400 = dict(NEXTION_EA480, **{
+    "sds_line_chars": 40,
+    "on_call_start": [c for c in NEXTION_EA480["on_call_start"] if not c.startswith(("t_log4", "t_log5"))],
+    "on_call_end": ['t_tipo.txt="Fin · {dur} s"', 't_log1.txt="{log1:.44}"', 't_log2.txt="{log2:.44}"', 't_log3.txt="{log3:.44}"'],
 })
 NX_EVENTS = ("on_idle", "on_call_start", "on_call_tick", "on_call_end", "on_sds", "on_emergency", "on_register")
 
