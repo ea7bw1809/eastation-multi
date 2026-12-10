@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.3"
+VERSION = "0.7.4"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -46,6 +46,26 @@ NEXTION_EA8DLF = {
                      't_epob.txt="{region:.40}"', 't_emerg_hora.txt="{date} {time_s}"'],
     "on_register": [],
 }
+# Plantilla para el diseño propio «EA Station 480×320» (NX4832K035 y similares, carpeta nextion/ del repositorio):
+# page0 reposo · page1 voz · page3 emergencia · page4 SDS. Las banderas van dentro del .tft (imágenes 0-84).
+NX_FLAGS = ("es pt ad fr it de gb ie nl be lu ch at pl cz sk hu ro bg gr hr si rs ba me mk al dk no se fi is ee lv lt ua by "
+            "ru tr cy mt mc sm us ca mx gt sv hn ni cr pa cu do pr ve co ec pe bo cl ar uy py br au nz jp kr cn tw ph th "
+            "my id in za ma dz tn eg il ae sa").split()
+NEXTION_EA480 = dict(NEXTION_EA8DLF, **{
+    "on_idle": ['page 0', 't_hora.txt="{time}"', 't_fecha.txt="{date}"', 't_ip.txt="IP {ip:.18}"', 't_mcc.txt="{net_line:.30}"',
+                't_temp.txt="{temp}°C"', 't_volt.txt="{volt}"', 't_hist1.txt="{hist1:.48}"', 't_hist2.txt="{hist2:.48}"'],
+    "on_call_start": ['page 1', 't_freq.txt="{freq_line:.38}"', 't_ip.txt="IP {ip:.18}"', 't_main.txt="{callsign}  {name:.18}"',
+                      'p_flag.pic={flag_pic}', 't_pais.txt="{pais:.18}"', 't_provincia.txt="{region:.28}"', 't_tg.txt="TG: {gssi:.12}"',
+                      't_tipo.txt="{tipo:.24}"', 't_mcc_p1.txt="{net_line:.24}"', 't_log1.txt="{log1:.48}"', 't_log2.txt="{log2:.48}"',
+                      't_log3.txt="{log3:.48}"', 't_log4.txt="{log4:.48}"', 't_log5.txt="{log5:.48}"'],
+    "on_call_tick": ['t_hora.txt="{time_s}  {elapsed} s  {temp}°C"'],
+    "on_sds": ['page 4', 't_sfreq.txt="{freq_line:.50}"', 't_sds.txt="{callsign}  {name:.18}"', 'p_flag.pic={flag_pic}',
+               't_hora.txt="{date} {time}"', 't_smg.txt="{sds1}"', 't_smg2.txt="{sds2}"', 't_smg3.txt="{sds3}"',
+               't_smg4.txt="{sds4}"', 't_smg5.txt="{sds5}"'],
+    "on_emergency": ['page 3', 't_emerg_call.txt="{callsign} {name:.18}"', 'p_flag.pic={flag_pic}', 't_emerg_issi.txt="ISSI: {issi}"',
+                     't_emerg_tg.txt="TG: {dst:.12}"', 't_emerg_gps.txt="GPS: --"', 't_ecalle.txt=""',
+                     't_epob.txt="{region:.40}"', 't_emerg_hora.txt="{date} {time_s}"'],
+})
 NX_EVENTS = ("on_idle", "on_call_start", "on_call_tick", "on_call_end", "on_sds", "on_emergency", "on_register")
 
 # Prefijos de indicativo -> país (el más largo gana)
@@ -3256,6 +3276,8 @@ class Nextion:
              "dst": ev.get("dst", ""), "pais": u.get("country") or pais_de(cs),
              "region": u.get("region") or u.get("city") or zona_de(cs), "city": u.get("city", ""),
              "tipo": f"Grupo · {src}", "mode": "TETRA"}
+        cc = (u.get("cc") or PAIS_ES.get(pais_de(cs).lower()) or "").lower()
+        d["cc"] = cc; d["flag_pic"] = NX_FLAGS.index(cc) + 1 if cc in NX_FLAGS else 0
         m = ev.get("mode")
         if m in MODE_LABEL:                       # pase de DMR, YSF o NXDN
             c = self.cfg.data; lab = MODE_LABEL[m]
