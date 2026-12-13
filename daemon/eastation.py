@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.6"
+VERSION = "0.7.7"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -288,6 +288,7 @@ class RadioID:
             with open(hfile, "w") as f: f.write(h.hexdigest())
             self.open(); self.status = "lista"
             self.refresh_known()
+            self.export_mmdvm(force=True)
             S.emit("config", text=f"Base de datos DMR ID actualizada ({n} indicativos)")
             return True, f"{n} indicativos"
         except Exception as e:
@@ -298,6 +299,31 @@ class RadioID:
             for p in (tmp_csv, tmp_db):
                 try: os.remove(p)
                 except OSError: pass
+
+    def export_mmdvm(self, force=False):
+        """Copia la base de datos al DMRIds.dat de MMDVM-Host (ID, indicativo, nombre). Con él, MMDVM-Host
+        pone el Talker Alias (indicativo y nombre en el walkie) en las llamadas de red que llegan sin él."""
+        import sqlite3
+        if not os.path.isdir(DMR_BIN) or not os.path.isfile(self.path): return 0
+        try:
+            if not force and os.path.getsize(DMR_IDS) > 1000 and os.path.getmtime(DMR_IDS) >= os.path.getmtime(self.path):
+                return 0                          # ya está al día: no reescribir la SD
+        except OSError: pass
+        clean = lambda t: re.sub(r"[,\t\r\n]+", " ", t or "").strip()
+        n, tmp = 0, DMR_IDS + ".part"
+        try:
+            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write("RADIO_ID,CALLSIGN,FIRST_NAME\n")
+                for rid, cs, first in db.execute("SELECT id, callsign, first FROM users WHERE callsign != ''"):
+                    f.write(f"{rid},{clean(cs)},{clean(first)}\n"); n += 1
+            db.close(); os.replace(tmp, DMR_IDS)
+            print("radioid: DMRIds.dat para MMDVM-Host con", n, "IDs")
+        except Exception as e:
+            print("radioid: no se pudo crear DMRIds.dat:", e)
+            try: os.remove(tmp)
+            except OSError: pass
+        return n
 
     def refresh_known(self):
         """Tras cargar la base de datos, completa los terminales y timeslots que ya estaban en pantalla."""
@@ -319,6 +345,7 @@ class RadioID:
                 except OSError: age = 1e12
                 if self.kick.is_set() or age > float(c.get("refresh_hours") or 24) * 3600:
                     self.kick.clear(); ok, msg = self.update(); print("radioid:", ok, msg)
+                self.export_mmdvm()               # p. ej. recién instalada la parte DMR
             self.kick.wait(timeout=1800)
 
 RID = None
@@ -1025,7 +1052,7 @@ DEFAULT_CFG = {
     "radio": {"mode": "tetra"},
     # DMR con el SXceiver (MMDVM-IQ + MMDVM-Host + DMRGateway)
     "dmr": {"dmr_id": "", "suffix": "", "callsign": "", "tx_freq_hz": 438200000, "rx_freq_hz": 438200000,
-            "duplex": False, "colour_code": 1, "slot1": True, "slot2": True, "cw_id": False,
+            "duplex": False, "colour_code": 1, "slot1": True, "slot2": True, "cw_id": False, "talker_alias": True,
             "network": {"name": "BrandMeister", "host": "", "port": 62031, "password": "", "bm_api_key": ""},
             "rx_gain": 50, "tx_gain": 30, "tx_invert": True, "rx_invert": False, "rx_level": 50, "tx_level": 50,
             "rx_offset": 0, "tx_offset": 0,
@@ -2229,6 +2256,7 @@ SDSCMD = None
 #   both  : ea-sdrhub abre el SXceiver y lo reparte: TETRA (motor con driver=eahub) + un canal DMR
 DMR_DIR = ETC + "/dmr"
 DMR_BIN = "/opt/eastation/dmr/bin"
+DMR_IDS = "/var/lib/eastation/DMRIds.dat"
 DMR_UNITS = {"hub": "eastation-sdrhub.service", "gw": "eastation-dmrgw.service",
              "ysf": "eastation-ysfgw.service", "nxdn": "eastation-nxdngw.service"}
 # MMDVM-IQ y MMDVM-Host van por canal: eastation-mmdvmiq@<canal>, eastation-mmdvmhost@<canal>
@@ -2493,7 +2521,7 @@ def dmr_files(c, mode):
             ("Transparent Data", [("Enable", 0)]),
             ("D-Star", [("Enable", 0)]),
             ("DMR", [("Enable", m["dmr"]), ("Beacons", 0), ("ColorCode", int(d.get("colour_code", 1))), ("SelfOnly", 0),
-                     ("EmbeddedLCOnly", 0), ("DumpTAData", 1), ("TalkerAlias", 0), ("CallHang", 3), ("TXHang", 4), ("Protect", 0)]),
+                     ("EmbeddedLCOnly", 0), ("DumpTAData", 1), ("TalkerAlias", int(d.get("talker_alias", True))), ("CallHang", 3), ("TXHang", 4), ("Protect", 0)]),
             ("DMR Trunking", [("Enable", 0)]),
             ("System Fusion", [("Enable", m["ysf"]), ("LowDeviation", 0), ("SelfOnly", 0), ("TXHang", 4), ("RemoteGateway", 0)]),
             ("P25", [("Enable", 0)]),
@@ -3898,7 +3926,7 @@ class Handler(BaseHTTPRequestHandler):
                     if k in b: d[k] = re.sub(r"[^A-Za-z0-9]", "", str(b[k]))[:12].upper() if k == "callsign" else re.sub(r"\D", "", str(b[k]))[:7 if k == "dmr_id" else 2]
                 for k in ("tx_mhz", "rx_mhz"):
                     if str(b.get(k, "")).strip(): d[k[:2] + "_freq_hz"] = int(round(float(str(b[k]).replace(",", ".")) * 1e6))
-                for k in ("duplex", "slot1", "slot2", "cw_id", "tx_invert", "rx_invert"):
+                for k in ("duplex", "slot1", "slot2", "cw_id", "talker_alias", "tx_invert", "rx_invert"):
                     if k in b: d[k] = bool(b[k])
                 for k, lo, hi in (("colour_code", 0, 15), ("rx_gain", 0, 100), ("tx_gain", 0, 100), ("rx_level", 0, 100),
                                   ("tx_level", 0, 100), ("rx_offset", -1000, 1000), ("tx_offset", -1000, 1000),

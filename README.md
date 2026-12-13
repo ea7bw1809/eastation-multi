@@ -46,6 +46,15 @@ En **Modo y DMR** se activan DMR, YSF/C4FM y NXDN (uno, dos o los tres) y se eli
 
 ---
 
+
+### Indicativo en el walkie (Talker Alias)
+
+En DMR el walkie solo recibe el número de ID; el nombre sale de su lista de contactos. Con **Talker Alias** el indicativo y el nombre van dentro de la voz y el walkie los muestra aunque no tenga ese contacto (AnyTone, OpenGD77, Motorola y Hytera recientes…).
+
+- Lo que manda la red (BrandMeister, si quien habla lo tiene configurado) se retransmite tal cual.
+- Si la llamada llega sin él, MMDVM-Host lo añade con la base de datos DMR ID del panel («EA7XXX Nombre»). El panel genera para eso `/var/lib/eastation/DMRIds.dat` cada vez que actualiza la base de datos.
+- Se activa en DMR → Avanzado → «Indicativo y nombre en el walkie (Talker Alias)» (viene activado). Necesita un MMDVM-Host de diciembre de 2026 o posterior: si instalaste la parte DMR antes, reinstálala.
+
 ## EA Station (parte TETRA)
 
 
