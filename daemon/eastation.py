@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.5"
+VERSION = "0.7.6"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -804,6 +804,34 @@ RuntimeWatchdogSec=15
 RebootWatchdogSec=2min
 """
 LOG2RAM_URL = "https://codeload.github.com/azlux/log2ram/tar.gz/a6bc20ad038ec8b3341fca6b653c5094ee3f8524"
+
+# ----------------------------------------------- placa SX1255 (SXceiver / µCell)
+SDR_LABELS = {"sx": "SXceiver (SX1255)", "mucell": "µCell BB (SX1255)", "lime": "LimeSDR", "plutosdr": "PlutoSDR"}
+
+def hat_product():
+    """Nombre de la placa HAT según su EEPROM ('' si no hay o no tiene EEPROM)."""
+    try:
+        with open("/proc/device-tree/hat/product", "rb") as f:
+            return f.read().decode("utf-8", "replace").strip("\x00").strip()
+    except OSError: return ""
+
+def is_mucell_hat(prod=None):
+    return (hat_product() if prod is None else prod).replace("\u00b5", "u").replace("\u03bc", "u").lower() == "ucell-bb"
+
+def auto_board(cfg):
+    """Con una µCell puesta y el SDR aún en el valor de fábrica (driver=sx), cambia a driver=mucell."""
+    rf = cfg.data["rf"]
+    dev = str(rf.get("device") or "").strip().replace(" ", "")
+    if is_mucell_hat() and dev in ("", "driver=sx"):
+        ok, out = _run(["SoapySDRUtil", "--info"], 30)
+        if "libMuCellSupport" not in out:
+            S.emit("alert", level="warn", what="sdr",
+                   text="Placa µCell detectada pero falta su driver (SoapyMuCell): reinstala EA Station o instala mu-cell-bb-drivers")
+            return False
+        rf["device"] = "driver=mucell"; cfg._dirty = True
+        S.emit("config", text="Placa µCell detectada: SDR cambiado a driver=mucell")
+        return True
+    return False
 
 def _run(cmd, timeout=60):
     try:
@@ -2326,6 +2354,11 @@ def mm_instances(c, mode=None):
                     "extra": True, "net": x.get("net") or {}})
     return out
 
+def mmdvm_soapy_type(device):
+    """Tipo de SDR para MMDVM-IQ (sección [Soapy]) según el dispositivo SoapySDR del panel."""
+    d = str(device or "").lower()
+    return "mucell" if "mucell" in d else "sx"
+
 def uses_hub(c, mode=None):
     mode = mode or radio_mode(c)
     return mode == "both" or (mode == "dmr" and mm_layout(c) == "multi")
@@ -2439,7 +2472,7 @@ def dmr_files(c, mode):
             ("MQTT", [("Host", "127.0.0.1"), ("Port", 1883), ("Auth", 0), ("Keepalive", 60), ("Name", f"eastation-iq-{n}")]),
             ("Host", [("HostAddress", "127.0.0.1"), ("HostPort", host_port), ("LocalAddress", "127.0.0.1"), ("LocalPort", iq_port), ("Trace", 0)]),
             ("Modem", [("Driver", "Multi" if hub else "Soapy"), ("Trace", 0)]),
-            ("Soapy", [("Type", "sx"), ("RxGain", int(d.get("rx_gain", 50))), ("TxGain", int(d.get("tx_gain", 30)))]),
+            ("Soapy", [("Type", mmdvm_soapy_type(c["rf"].get("device"))), ("RxGain", int(d.get("rx_gain", 50))), ("TxGain", int(d.get("tx_gain", 30)))]),
             ("Multi", [("ModemAddress", "127.0.0.1"), ("ModemPort", 48200 + idx), ("LocalAddress", "127.0.0.1"), ("LocalPort", 48100 + idx)]),
         ])
         files[f"mmdvm-host-{n}.ini"] = _ini([
@@ -3449,6 +3482,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self._auth(): return
             if self.demo:
                 return self._send(200, {"ok": True, "devices": [{"driver": "sx", "label": "SXceiver (SX1255)", "args": "driver=sx"},
+                                                               {"driver": "mucell", "label": "µCell BB (SX1255)", "args": "driver=mucell"},
                                                                {"driver": "lime", "label": "LimeSDR Mini", "serial": "1D3AC..", "args": "driver=lime,serial=1D3AC"}]})
             ok, out = _run(["SoapySDRUtil", "--find"], 30)
             devs, cur = [], None
@@ -3460,7 +3494,13 @@ class Handler(BaseHTTPRequestHandler):
             res = []
             for d in devs:
                 drv = d.get("driver", "?"); args = f"driver={drv}" + (f",serial={d['serial']}" if d.get("serial") else "")
-                res.append({"driver": drv, "label": d.get("label") or d.get("product") or drv, "serial": d.get("serial", ""), "args": args})
+                lab = SDR_LABELS.get(drv) or d.get("label") or d.get("product") or drv
+                res.append({"driver": drv, "label": lab, "serial": d.get("serial", ""), "args": args})
+            # los drivers del SX1255 aparecen aunque no haya placa: la que lleva la Pi según su EEPROM va primero
+            mu = is_mucell_hat()
+            for x in res:
+                if x["driver"] == "mucell" and mu: x["label"] += " · detectada"
+            res.sort(key=lambda x: 0 if (x["driver"] == "mucell") == mu and x["driver"] in ("sx", "mucell") else 1)
             return self._send(200, {"ok": ok or bool(res), "devices": res, "error": None if ok else out[-160:]})
         if p == "/api/terminal":
             qs = parse_qs(u.query); issi = qs.get("issi", [""])[0]
@@ -4060,6 +4100,7 @@ def main():
     else:
         unit = cfg.data["engine"]["unit"]
         engine_version_env(unit if unit.endswith(".service") else unit + ".service")
+        auto_board(cfg)                                     # µCell puesta: driver=mucell
         # Al arrancar (p. ej. tras actualizar EA Station) se regenera el config del motor;
         # si ha cambiado, se reinicia el motor para aplicarlo.
         if getattr(cfg, "_dirty", False): cfg.save()
