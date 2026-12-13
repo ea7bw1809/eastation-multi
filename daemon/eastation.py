@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.9"
+VERSION = "0.8.0"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1054,6 +1054,7 @@ DEFAULT_CFG = {
     "dmr": {"dmr_id": "", "suffix": "", "callsign": "", "tx_freq_hz": 438200000, "rx_freq_hz": 438200000,
             "duplex": False, "colour_code": 1, "slot1": True, "slot2": True, "cw_id": False, "talker_alias": True, "ta_format": "7bit", "ta_only_hotspot": False,
             "network": {"name": "BrandMeister", "host": "", "port": 62031, "password": "", "bm_api_key": ""},
+            "networks2": [],
             "rx_gain": 50, "tx_gain": 30, "tx_invert": True, "rx_invert": False, "rx_level": 50, "tx_level": 50,
             "rx_offset": 0, "tx_offset": 0,
             # modos de MMDVM-Host (cambia solo al modo de quien habla, como Pi-Star)
@@ -1404,6 +1405,8 @@ class Config:
         d.pop("engine_dash", None)
         if d.get("dmr", {}).get("network", {}).get("password"): d["dmr"]["network"]["password"] = MASK
         if d.get("dmr", {}).get("network", {}).get("bm_api_key"): d["dmr"]["network"]["bm_api_key"] = MASK
+        for x in d.get("dmr", {}).get("networks2") or []:
+            if x.get("password"): x["password"] = MASK
         for x in d.get("dmr", {}).get("extra") or []:
             if (x.get("net") or {}).get("password"): x["net"]["password"] = MASK
         return d
@@ -2481,6 +2484,23 @@ def ports(i):
             "ysf_net": 42000 + 100 * j, "fcs_net": 42001 + 100 * j, "nxdn_host": 14021 + 100 * j, "nxdn_gw": 14020 + 100 * j,
             "nxdn_net": 14050 + 100 * j}
 
+NET2_PREFIXES = (8, 9, 1)
+
+def extra_dmr_networks(d, rid):
+    """Redes DMR adicionales (DMR Network 2, 3…) con prefijo: el TG P000001-P999999 de la radio va a esa
+    red como TG 1-999999 (p. ej. prefijo 8: TG 8000091 → TG 91). DMRGateway mira las reglas de todas las
+    redes antes que el PassAllTG de la red 1, así que el resto sigue yendo a BrandMeister."""
+    out = []
+    for k, x in enumerate([x for x in d.get("networks2") or [] if x.get("enabled") and str(x.get("host") or "").strip()][:3]):
+        pre = int(x.get("prefix") or 8) * 1000000
+        rules = []
+        for sl in (1, 2):
+            rules += [("TGRewrite", f"{sl},{pre + 1},{sl},1,999999"), ("PCRewrite", f"{sl},{pre + 1},{sl},1,999999")]
+        out.append((f"DMR Network {k + 2}", [("Enabled", 1), ("Name", (x.get("name") or f"Red {k + 2}")[:20]),
+                    ("Address", str(x["host"]).strip()), ("Port", int(x.get("port") or 62031)), *rules,
+                    ("Password", x.get("password") or "passw0rd"), ("Location", 0), ("Debug", 0)]))
+    return out
+
 def dmr_files(c, mode):
     """Ficheros de configuración: por canal MMDVM-IQ y MMDVM-Host; las pasarelas (una por modo) y ea-sdrhub."""
     d = c["dmr"]; st = c["station"]; nw = d["network"]; mm = mm_modes(c); nx = d.get("nxdn") or {}
@@ -2603,6 +2623,7 @@ def dmr_files(c, mode):
                     ("DMR Network 1", [("Enabled", 1), ("Name", (net.get("name") or "DMR")[:20]), ("Address", str(net.get("host") or "").strip()),
                                        ("Port", int(net.get("port") or 62031)), ("PassAllPC", 1), ("PassAllPC", 2), ("PassAllTG", 1),
                                        ("PassAllTG", 2), ("Password", net.get("password") or "passw0rd"), ("Location", 1), ("Debug", 0)]),
+                    *([] if ex else extra_dmr_networks(d, rid)),
                     ("GPSD", [("Enable", 0)]), ("APRS", [("Enable", 0)]),
                     ("MQTT", [("Address", "127.0.0.1"), ("Port", 1883), ("Keepalive", 60), ("Auth", 0), ("Name", mq)]),
                     ("Dynamic TG Control", [("Enable", 1)]),
@@ -4023,6 +4044,19 @@ class Handler(BaseHTTPRequestHandler):
                 if str(nw.get("port", "")).strip(): d["network"]["port"] = int(nw["port"])
                 if "password" in nw and nw["password"] != MASK: d["network"]["password"] = str(nw["password"])[:80]
                 if "bm_api_key" in nw and nw["bm_api_key"] != MASK: d["network"]["bm_api_key"] = re.sub(r"\s", "", str(nw["bm_api_key"]))[:2000]
+                if isinstance(b.get("networks2"), list):
+                    old = d.get("networks2") or []; new, used = [], set()
+                    for k, x in enumerate(b["networks2"][:3]):
+                        pre = int(x.get("prefix") or 8)
+                        if pre not in NET2_PREFIXES: raise ValueError(f"red adicional: prefijo {pre} no válido (usa 8, 9 o 1)")
+                        if x.get("enabled") and pre in used: raise ValueError(f"red adicional: el prefijo {pre} está repetido")
+                        if x.get("enabled"): used.add(pre)
+                        pw = str(x.get("password") or "")
+                        if pw == MASK: pw = (old[k].get("password") if k < len(old) else "") or ""
+                        new.append({"enabled": bool(x.get("enabled")), "name": str(x.get("name") or "").strip()[:20],
+                                    "host": str(x.get("host") or "").strip()[:80], "port": int(x.get("port") or 62031),
+                                    "password": pw[:80], "prefix": pre})
+                    d["networks2"] = new
             except (ValueError, TypeError) as e:
                 return self._send(400, {"ok": False, "error": "dato no válido: " + str(e)})
             self.cfg.save()

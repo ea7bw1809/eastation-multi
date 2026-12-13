@@ -609,6 +609,26 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
           </div>
           <span class="hint">Los cambios van directos a BrandMeister. En un hotspot simplex BrandMeister usa TS0; en dúplex, TS1 y TS2.</span>
         </div>
+        <div style="grid-column:1/-1;border-top:1px solid var(--line,#1d2a4a);padding-top:12px;margin-top:4px">
+          <div class="lbl" style="font-size:12px;letter-spacing:.08em;margin-bottom:6px">REDES DMR ADICIONALES</div>
+          <span class="hint">Usa otra red a la vez que BrandMeister (TGIF, FreeDMR, DMR+…). En el walkie, marca el prefijo delante del TG: con prefijo 8, el TG 8000091 va al TG 91 de esa red. El resto de TG sigue yendo a BrandMeister.</span>
+          <div class="form" style="margin-top:8px;padding:8px;border:1px solid var(--line,#1d2a4a);border-radius:8px">
+            <label class="sw" style="grid-column:1/-1"><input type="checkbox" id="n2On0"><span>Red adicional 1</span></label>
+            <label>Nombre<input id="n2Nm0" placeholder="TGIF"></label>
+            <label>Servidor (máster)<input id="n2Hs0" placeholder="tgif.network"></label>
+            <label>Puerto<input id="n2Pt0" type="number" placeholder="62031"></label>
+            <label>Contraseña<input id="n2Pw0" type="password" autocomplete="new-password"></label>
+            <label>Prefijo<select id="n2Px0"><option value="8">8</option><option value="9">9</option><option value="1">1</option></select></label>
+          </div>
+          <div class="form" style="margin-top:8px;padding:8px;border:1px solid var(--line,#1d2a4a);border-radius:8px">
+            <label class="sw" style="grid-column:1/-1"><input type="checkbox" id="n2On1"><span>Red adicional 2</span></label>
+            <label>Nombre<input id="n2Nm1" placeholder="TGIF"></label>
+            <label>Servidor (máster)<input id="n2Hs1" placeholder="tgif.network"></label>
+            <label>Puerto<input id="n2Pt1" type="number" placeholder="62031"></label>
+            <label>Contraseña<input id="n2Pw1" type="password" autocomplete="new-password"></label>
+            <label>Prefijo<select id="n2Px1"><option value="8">8</option><option value="9">9</option><option value="1">1</option></select></label>
+          </div>
+        </div>
       </div></div>
       <div class="mmsec" id="secYsf"><h3>YSF / C4FM</h3><div class="form chf" style="margin-bottom:10px"><label>TX YSF (MHz)<input id="cfYSFTx" type="number" step="0.0125" inputmode="decimal"></label><label>RX YSF (MHz)<input id="cfYSFRx" type="number" step="0.0125" inputmode="decimal"></label></div>
         <div class="form">
@@ -1224,6 +1244,7 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dCs').value=d.callsign||'';$('#dCs').placeholder=c.station.callsign||'';$('#dId').value=d.dmr_id||'';$('#dSuf').value=d.suffix||'';$('#dCc').value=d.colour_code??1;
   $('#dTx').value=mhz(d.tx_freq_hz);$('#dRx').value=mhz(d.rx_freq_hz);$('#dDup').checked=!!d.duplex;$('#dS1').checked=d.slot1!==false;$('#dS2').checked=d.slot2!==false;
   const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';$('#dNk').value=n.bm_api_key||'';bmLoad();bmStatic();
+  [0,1].forEach(k=>{const x=(d.networks2||[])[k]||{};$('#n2On'+k).checked=!!x.enabled;$('#n2Nm'+k).value=x.name||'';$('#n2Hs'+k).value=x.host||'';$('#n2Pt'+k).value=x.port||62031;$('#n2Pw'+k).value=x.password||'';$('#n2Px'+k).value=String(x.prefix||(k?9:8));});
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;$('#dTa').checked=d.talker_alias!==false;$('#dTaf').value=d.ta_format||'7bit';$('#dTah').checked=!!d.ta_only_hotspot;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
@@ -1344,6 +1365,7 @@ $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId')
   rx_gain:$('#dRg').value,tx_gain:$('#dTg').value,rx_level:$('#dRl').value,tx_level:$('#dTl').value,level:$('#dLv').value,tetra_level:$('#dTlv').value,
   control_delay:$('#dCd').value,hub_lead_blocks:$('#dLead').value,tx_invert:$('#dTi').checked,rx_invert:$('#dRi').checked,cw_id:$('#dCw').checked,talker_alias:$('#dTa').checked,ta_format:$('#dTaf').value,ta_only_hotspot:$('#dTah').checked,
   network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value,bm_api_key:$('#dNk').value},
+  networks2:[0,1].map(k=>({enabled:$('#n2On'+k).checked,name:$('#n2Nm'+k).value,host:$('#n2Hs'+k).value,port:+$('#n2Pt'+k).value||62031,password:$('#n2Pw'+k).value,prefix:+$('#n2Px'+k).value})),
   modes:{dmr:$('#mDmr').checked,ysf:$('#mYsf').checked,nxdn:$('#mNxdn').checked},
   remote_mode:{enabled:$('#rmOn').checked,tetra_issis:$('#rmTetra').value,dmr_ids:$('#rmDmr').value,ysf_calls:$('#rmYsf').value,nxdn_ids:$('#rmNxdn').value,code_base:$('#rmBase').value},
   ysf:{startup:$('#yStart').value,inactivity_min:$('#yInact').value,revert:$('#yRev').checked,wiresx_passthrough:$('#yWx').checked},
@@ -2250,7 +2272,7 @@ function startDemo(){if(DEMO)return;DEMO=true;
       {id:'core-lan',name:'Core en casa (LAN)',core_host:'10.0.0.50',core_port:9000,core_tls:false,mcc:901,mnc:1,core_user:'1000001',core_pass:'••••',talkgroups:[214,91],timers:{reconnect_delay_secs:5,backhaul_hysteresis_secs:0}},
       {id:'pruebas',name:'Servidor de pruebas',core_host:'tetra.ejemplo.net',core_port:9000,core_tls:true,mcc:901,mnc:2,core_user:'1000001',core_pass:'',talkgroups:[91,214]}]};
   CFG.radio=CFG.radio||{mode:/both/.test(location.search)?'both':'tetra'};CFG.dmr=CFG.dmr||{dmr_id:'2140001',suffix:'',callsign:'',tx_freq_hz:CFG.rf.dl_freq_hz+150000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+150000,duplex:true,colour_code:1,slot1:true,slot2:true,
-    network:{name:'BrandMeister',host:'master.ejemplo.net',port:62031,password:''},rx_gain:50,tx_gain:30,rx_level:50,tx_level:50,level:0.3,tetra_level:0.8,control_delay:-1,hub_lead_blocks:4,tx_invert:true,rx_invert:false,cw_id:false,talker_alias:true,ta_format:'7bit',ta_only_hotspot:false,
+    network:{name:'BrandMeister',host:'master.ejemplo.net',port:62031,password:''},networks2:[],rx_gain:50,tx_gain:30,rx_level:50,tx_level:50,level:0.3,tetra_level:0.8,control_delay:-1,hub_lead_blocks:4,tx_invert:true,rx_invert:false,cw_id:false,talker_alias:true,ta_format:'7bit',ta_only_hotspot:false,
     modes:{dmr:true,ysf:true,nxdn:true},ysf:{startup:'ES ADER',inactivity_min:10,revert:false,wiresx_passthrough:false},nxdn:{id:'12345',ran:1,static:'65000'},
     layout:/multi/.test(location.search)?'multi':'single',chan_freqs:{dmr:{tx_freq_hz:CFG.rf.dl_freq_hz+100000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+100000},ysf:{tx_freq_hz:CFG.rf.dl_freq_hz+150000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+150000},nxdn:{tx_freq_hz:CFG.rf.dl_freq_hz-125000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz-125000}}};
   ST={engine:'demo',demo:true,nextion:'conectada en /dev/serial0',terminals:[],timeslots:{1:{use:'MCCH'},2:null,3:null,4:null},dmr:{1:null,2:null,ysf:null,nxdn:null},events:[],activity:Array.from({length:60},()=>Math.random()<.4?Math.floor(Math.random()*4):0),

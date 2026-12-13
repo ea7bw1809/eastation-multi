@@ -47,6 +47,10 @@ En **Modo y DMR** se activan DMR, YSF/C4FM y NXDN (uno, dos o los tres) y se eli
 ---
 
 
+### Redes DMR adicionales
+
+Además de BrandMeister, puedes conectar hasta dos redes DMR más a la vez (TGIF, FreeDMR, DMR+…), en DMR → Redes DMR adicionales. Cada una lleva un **prefijo** (8, 9 o 1): en el walkie marcas el prefijo delante del TG y DMRGateway lo manda a esa red sin el prefijo. Con prefijo 8, el TG 8000091 va al TG 91 de la red adicional y lo que llega de ella aparece en el walkie como TG 8000091. El resto de TG sigue yendo a BrandMeister. Solo se aplica al canal DMR principal.
+
 ### Indicativo en el walkie (Talker Alias)
 
 En DMR el walkie solo recibe el número de ID; el nombre sale de su lista de contactos. Con **Talker Alias** el indicativo y el nombre van dentro de la voz y el walkie los muestra aunque no tenga ese contacto (AnyTone, OpenGD77, Motorola y Hytera recientes…).
