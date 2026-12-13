@@ -642,6 +642,8 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
         <label class="sw"><input type="checkbox" id="dCw"><span>Indicativo en CW cada 10 min</span></label>
         <label class="sw"><input type="checkbox" id="dTa"><span>Indicativo y nombre en el walkie (Talker Alias)</span></label>
         <label>Formato del Talker Alias<select id="dTaf"><option value="7bit">7 bits (AnyTone, OpenGD77…)</option><option value="iso">8 bits ISO</option><option value="utf8">UTF-8</option><option value="utf16">UTF-16 (solo indicativo)</option></select></label>
+        <label class="sw"><input type="checkbox" id="dTah"><span>Usar solo el Talker Alias del hotspot</span></label>
+        <span class="hint">Sustituye el que manda la red: siempre en el formato elegido. Quien no esté en la base de datos DMR ID no mostrará nombre.</span>
         <span class="hint">Si la red no lo manda, el hotspot lo añade con la base de datos DMR ID. El walkie tiene que admitir Talker Alias.</span>
       </details>
       <div class="btns"><button class="btn p" id="dSave">Guardar y aplicar</button></div>
@@ -1223,7 +1225,7 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dTx').value=mhz(d.tx_freq_hz);$('#dRx').value=mhz(d.rx_freq_hz);$('#dDup').checked=!!d.duplex;$('#dS1').checked=d.slot1!==false;$('#dS2').checked=d.slot2!==false;
   const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';$('#dNk').value=n.bm_api_key||'';bmLoad();bmStatic();
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
-  $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;$('#dTa').checked=d.talker_alias!==false;$('#dTaf').value=d.ta_format||'7bit';
+  $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;$('#dTa').checked=d.talker_alias!==false;$('#dTaf').value=d.ta_format||'7bit';$('#dTah').checked=!!d.ta_only_hotspot;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
   const rm=d.remote_mode||{};$('#rmOn').checked=!!rm.enabled;$('#rmTetra').value=rm.tetra_issis||'';$('#rmDmr').value=rm.dmr_ids||'';$('#rmYsf').value=rm.ysf_calls||'';$('#rmBase').value=rm.code_base||9970;rmCodes();$('#rmNxdn').value=rm.nxdn_ids||'';
   const y=d.ysf||{};$('#yStart').value=y.startup||'';ysfLoad();nxLoad();$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
@@ -1340,7 +1342,7 @@ $('#mdApply').onclick=async()=>{if(!MDsel)return;
 $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId').value,suffix:$('#dSuf').value,colour_code:$('#dCc').value,
   tx_mhz:$('#dTx').value,rx_mhz:$('#dDup').checked?$('#dRx').value:$('#dTx').value,duplex:$('#dDup').checked,slot1:$('#dS1').checked,slot2:$('#dS2').checked,
   rx_gain:$('#dRg').value,tx_gain:$('#dTg').value,rx_level:$('#dRl').value,tx_level:$('#dTl').value,level:$('#dLv').value,tetra_level:$('#dTlv').value,
-  control_delay:$('#dCd').value,hub_lead_blocks:$('#dLead').value,tx_invert:$('#dTi').checked,rx_invert:$('#dRi').checked,cw_id:$('#dCw').checked,talker_alias:$('#dTa').checked,ta_format:$('#dTaf').value,
+  control_delay:$('#dCd').value,hub_lead_blocks:$('#dLead').value,tx_invert:$('#dTi').checked,rx_invert:$('#dRi').checked,cw_id:$('#dCw').checked,talker_alias:$('#dTa').checked,ta_format:$('#dTaf').value,ta_only_hotspot:$('#dTah').checked,
   network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value,bm_api_key:$('#dNk').value},
   modes:{dmr:$('#mDmr').checked,ysf:$('#mYsf').checked,nxdn:$('#mNxdn').checked},
   remote_mode:{enabled:$('#rmOn').checked,tetra_issis:$('#rmTetra').value,dmr_ids:$('#rmDmr').value,ysf_calls:$('#rmYsf').value,nxdn_ids:$('#rmNxdn').value,code_base:$('#rmBase').value},
@@ -2248,7 +2250,7 @@ function startDemo(){if(DEMO)return;DEMO=true;
       {id:'core-lan',name:'Core en casa (LAN)',core_host:'10.0.0.50',core_port:9000,core_tls:false,mcc:901,mnc:1,core_user:'1000001',core_pass:'••••',talkgroups:[214,91],timers:{reconnect_delay_secs:5,backhaul_hysteresis_secs:0}},
       {id:'pruebas',name:'Servidor de pruebas',core_host:'tetra.ejemplo.net',core_port:9000,core_tls:true,mcc:901,mnc:2,core_user:'1000001',core_pass:'',talkgroups:[91,214]}]};
   CFG.radio=CFG.radio||{mode:/both/.test(location.search)?'both':'tetra'};CFG.dmr=CFG.dmr||{dmr_id:'2140001',suffix:'',callsign:'',tx_freq_hz:CFG.rf.dl_freq_hz+150000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+150000,duplex:true,colour_code:1,slot1:true,slot2:true,
-    network:{name:'BrandMeister',host:'master.ejemplo.net',port:62031,password:''},rx_gain:50,tx_gain:30,rx_level:50,tx_level:50,level:0.3,tetra_level:0.8,control_delay:-1,hub_lead_blocks:4,tx_invert:true,rx_invert:false,cw_id:false,talker_alias:true,ta_format:'7bit',
+    network:{name:'BrandMeister',host:'master.ejemplo.net',port:62031,password:''},rx_gain:50,tx_gain:30,rx_level:50,tx_level:50,level:0.3,tetra_level:0.8,control_delay:-1,hub_lead_blocks:4,tx_invert:true,rx_invert:false,cw_id:false,talker_alias:true,ta_format:'7bit',ta_only_hotspot:false,
     modes:{dmr:true,ysf:true,nxdn:true},ysf:{startup:'ES ADER',inactivity_min:10,revert:false,wiresx_passthrough:false},nxdn:{id:'12345',ran:1,static:'65000'},
     layout:/multi/.test(location.search)?'multi':'single',chan_freqs:{dmr:{tx_freq_hz:CFG.rf.dl_freq_hz+100000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+100000},ysf:{tx_freq_hz:CFG.rf.dl_freq_hz+150000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz+150000},nxdn:{tx_freq_hz:CFG.rf.dl_freq_hz-125000,rx_freq_hz:CFG.rf.dl_freq_hz+CFG.rf.duplex_hz-125000}}};
   ST={engine:'demo',demo:true,nextion:'conectada en /dev/serial0',terminals:[],timeslots:{1:{use:'MCCH'},2:null,3:null,4:null},dmr:{1:null,2:null,ysf:null,nxdn:null},events:[],activity:Array.from({length:60},()=>Math.random()<.4?Math.floor(Math.random()*4):0),

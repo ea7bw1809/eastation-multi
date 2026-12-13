@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.8"
+VERSION = "0.7.9"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1052,7 +1052,7 @@ DEFAULT_CFG = {
     "radio": {"mode": "tetra"},
     # DMR con el SXceiver (MMDVM-IQ + MMDVM-Host + DMRGateway)
     "dmr": {"dmr_id": "", "suffix": "", "callsign": "", "tx_freq_hz": 438200000, "rx_freq_hz": 438200000,
-            "duplex": False, "colour_code": 1, "slot1": True, "slot2": True, "cw_id": False, "talker_alias": True, "ta_format": "7bit",
+            "duplex": False, "colour_code": 1, "slot1": True, "slot2": True, "cw_id": False, "talker_alias": True, "ta_format": "7bit", "ta_only_hotspot": False,
             "network": {"name": "BrandMeister", "host": "", "port": 62031, "password": "", "bm_api_key": ""},
             "rx_gain": 50, "tx_gain": 30, "tx_invert": True, "rx_invert": False, "rx_level": 50, "tx_level": 50,
             "rx_offset": 0, "tx_offset": 0,
@@ -2521,7 +2521,7 @@ def dmr_files(c, mode):
             ("Transparent Data", [("Enable", 0)]),
             ("D-Star", [("Enable", 0)]),
             ("DMR", [("Enable", m["dmr"]), ("Beacons", 0), ("ColorCode", int(d.get("colour_code", 1))), ("SelfOnly", 0),
-                     ("EmbeddedLCOnly", 0), ("DumpTAData", 1), ("TalkerAlias", int(d.get("talker_alias", True))), ("CallHang", 3), ("TXHang", 4), ("Protect", 0)]),
+                     ("EmbeddedLCOnly", int(bool(d.get("talker_alias", True) and d.get("ta_only_hotspot", False)))), ("DumpTAData", 1), ("TalkerAlias", int(d.get("talker_alias", True))), ("CallHang", 3), ("TXHang", 4), ("Protect", 0)]),
             ("DMR Trunking", [("Enable", 0)]),
             ("System Fusion", [("Enable", m["ysf"]), ("LowDeviation", 0), ("SelfOnly", 0), ("TXHang", 4), ("RemoteGateway", 0)]),
             ("P25", [("Enable", 0)]),
@@ -3947,7 +3947,7 @@ class Handler(BaseHTTPRequestHandler):
                     if k in b: d[k] = re.sub(r"[^A-Za-z0-9]", "", str(b[k]))[:12].upper() if k == "callsign" else re.sub(r"\D", "", str(b[k]))[:7 if k == "dmr_id" else 2]
                 for k in ("tx_mhz", "rx_mhz"):
                     if str(b.get(k, "")).strip(): d[k[:2] + "_freq_hz"] = int(round(float(str(b[k]).replace(",", ".")) * 1e6))
-                for k in ("duplex", "slot1", "slot2", "cw_id", "talker_alias", "tx_invert", "rx_invert"):
+                for k in ("duplex", "slot1", "slot2", "cw_id", "talker_alias", "ta_only_hotspot", "tx_invert", "rx_invert"):
                     if k in b: d[k] = bool(b[k])
                 if str(b.get("ta_format", "")) in TA_FORMATS: d["ta_format"] = str(b["ta_format"])
                 for k, lo, hi in (("colour_code", 0, 15), ("rx_gain", 0, 100), ("tx_gain", 0, 100), ("rx_level", 0, 100),
