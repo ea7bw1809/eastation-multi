@@ -1,0 +1,75 @@
+diff --git a/DMRTA.cpp b/DMRTA.cpp
+index d41bbac..39af04a 100644
+--- a/DMRTA.cpp
++++ b/DMRTA.cpp
+@@ -18,6 +18,7 @@
+ #if defined(USE_DMR)
+ 
+ #include <cstring>
++#include <cstdlib>
+ #include <cassert>
+ 
+ CDMRTA::CDMRTA(unsigned int slotNo) :
+@@ -177,21 +178,51 @@ unsigned int CDMRTA::encode(const std::string& text, unsigned char* blocks)
+ 		}
+ 	}
+ 
+-	// 31 characters fit in 7 bits, 27 in 8 bits.
++	// EA Station: format chosen with EAS_TA_FORMAT (7bit, iso, utf8, utf16); some radios
++	// (Motorola) only show the 8 bit / UTF formats.
++	unsigned int format = sevenBit ? 0U : 1U;
++	const char* env = ::getenv("EAS_TA_FORMAT");
++	if (env != nullptr) {
++		if (::strcmp(env, "iso") == 0)        format = 1U;
++		else if (::strcmp(env, "utf8") == 0)  format = 2U;
++		else if (::strcmp(env, "utf16") == 0) format = 3U;
++	}
++
+ 	unsigned int length = (unsigned int)chars.size();
+-	if (length == 0U || length > (sevenBit ? 31U : 27U))
++	unsigned int pos = 0U;
++	if (format == 0U) {
++		// 31 characters fit in 7 bits
++		if (length == 0U || length > 31U)
++			return 0U;
++		putBits(blocks, pos, 0U, 2U);
++		putBits(blocks, pos, length, 5U);
++		for (unsigned int i = 0U; i < length; i++)
++			putBits(blocks, pos, (unsigned char)chars[i], 7U);
++		return (pos + 55U) / 56U;
++	}
++
++	// 8 bit formats: the bytes start at the second byte, 27 bytes at most
++	std::string bytes;
++	for (std::string::size_type i = 0U; i < chars.size(); i++) {
++		unsigned char c = chars[i];
++		if (format == 3U) {
++			bytes += char(0x00U);
++			bytes += char(c);
++		} else if (format == 2U && c >= 0x80U) {
++			bytes += char(0xC0U | (c >> 6));
++			bytes += char(0x80U | (c & 0x3FU));
++		} else {
++			bytes += char(c);
++		}
++	}
++	if (length == 0U || length > 31U || bytes.size() > 27U)
+ 		return 0U;
+ 
+-	// The 7 bit format packs the characters right after the format and the
+-	// length; the 8 bit format starts them at the second byte.
+-	unsigned int pos = 0U;
+-	putBits(blocks, pos, sevenBit ? 0U : 1U, 2U);
++	putBits(blocks, pos, format, 2U);
+ 	putBits(blocks, pos, length, 5U);
+-	if (!sevenBit)
+-		pos = 8U;
+-
+-	for (unsigned int i = 0U; i < length; i++)
+-		putBits(blocks, pos, (unsigned char)chars[i], sevenBit ? 7U : 8U);
++	pos = 8U;
++	for (std::string::size_type i = 0U; i < bytes.size(); i++)
++		putBits(blocks, pos, (unsigned char)bytes[i], 8U);
+ 
+ 	return (pos + 55U) / 56U;
+ }

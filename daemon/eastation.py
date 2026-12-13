@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.7.7"
+VERSION = "0.7.8"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1052,7 +1052,7 @@ DEFAULT_CFG = {
     "radio": {"mode": "tetra"},
     # DMR con el SXceiver (MMDVM-IQ + MMDVM-Host + DMRGateway)
     "dmr": {"dmr_id": "", "suffix": "", "callsign": "", "tx_freq_hz": 438200000, "rx_freq_hz": 438200000,
-            "duplex": False, "colour_code": 1, "slot1": True, "slot2": True, "cw_id": False, "talker_alias": True,
+            "duplex": False, "colour_code": 1, "slot1": True, "slot2": True, "cw_id": False, "talker_alias": True, "ta_format": "7bit",
             "network": {"name": "BrandMeister", "host": "", "port": 62031, "password": "", "bm_api_key": ""},
             "rx_gain": 50, "tx_gain": 30, "tx_invert": True, "rx_invert": False, "rx_level": 50, "tx_level": 50,
             "rx_offset": 0, "tx_offset": 0,
@@ -2629,8 +2629,29 @@ def dmr_files(c, mode):
         files["sdrhub.ini"] = _ini(secs)
     return files
 
+TA_FORMATS = ("7bit", "iso", "utf8", "utf16")
+TA_DROPIN = "/etc/systemd/system/eastation-mmdvmhost@.service.d/eastation-ta.conf"
+
+def write_ta_format(c):
+    """Formato del Talker Alias que añade MMDVM-Host (parche propio: variable EAS_TA_FORMAT).
+    7 bits va bien con AnyTone; algunos Motorola solo muestran 8 bits / UTF-8 / UTF-16."""
+    fmt = c["dmr"].get("ta_format") or "7bit"
+    if fmt not in TA_FORMATS: fmt = "7bit"
+    txt = f"[Service]\nEnvironment=EAS_TA_FORMAT={fmt}\n"
+    try:
+        with open(TA_DROPIN) as f:
+            if f.read() == txt: return False
+    except OSError: pass
+    try:
+        os.makedirs(os.path.dirname(TA_DROPIN), exist_ok=True)
+        with open(TA_DROPIN, "w") as f: f.write(txt)
+        _run(["systemctl", "daemon-reload"], timeout=30)
+        return True
+    except OSError: return False
+
 def write_dmr_files(c, mode):
     os.makedirs(DMR_DIR, exist_ok=True)
+    write_ta_format(c)
     for name, txt in dmr_files(c, mode).items():
         p = os.path.join(DMR_DIR, name); tmp = p + ".tmp"
         with open(tmp, "w") as f: f.write(txt)
@@ -3928,6 +3949,7 @@ class Handler(BaseHTTPRequestHandler):
                     if str(b.get(k, "")).strip(): d[k[:2] + "_freq_hz"] = int(round(float(str(b[k]).replace(",", ".")) * 1e6))
                 for k in ("duplex", "slot1", "slot2", "cw_id", "talker_alias", "tx_invert", "rx_invert"):
                     if k in b: d[k] = bool(b[k])
+                if str(b.get("ta_format", "")) in TA_FORMATS: d["ta_format"] = str(b["ta_format"])
                 for k, lo, hi in (("colour_code", 0, 15), ("rx_gain", 0, 100), ("tx_gain", 0, 100), ("rx_level", 0, 100),
                                   ("tx_level", 0, 100), ("rx_offset", -1000, 1000), ("tx_offset", -1000, 1000),
                                   ("control_delay", -1, 2000), ("hub_lead_blocks", 2, 20)):

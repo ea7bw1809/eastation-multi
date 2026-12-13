@@ -53,7 +53,8 @@ En DMR el walkie solo recibe el número de ID; el nombre sale de su lista de con
 
 - Lo que manda la red (BrandMeister, si quien habla lo tiene configurado) se retransmite tal cual.
 - Si la llamada llega sin él, MMDVM-Host lo añade con la base de datos DMR ID del panel («EA7XXX Nombre»). El panel genera para eso `/var/lib/eastation/DMRIds.dat` cada vez que actualiza la base de datos.
-- Se activa en DMR → Avanzado → «Indicativo y nombre en el walkie (Talker Alias)» (viene activado). Necesita un MMDVM-Host de diciembre de 2026 o posterior: si instalaste la parte DMR antes, reinstálala.
+- Se activa en DMR → Avanzado → «Indicativo y nombre en el walkie (Talker Alias)» (viene activado).
+- **Formato** (DMR → Avanzado → «Formato del Talker Alias»): 7 bits por defecto (AnyTone, OpenGD77…). Algunos Motorola solo muestran 8 bits ISO, UTF-8 o UTF-16; con UTF-16 solo cabe el indicativo. Lo aplica un parche propio de MMDVM-Host (`tools/patches/MMDVMHost-ta-format.patch`) que el instalador de la parte DMR aplica al compilar. Necesita un MMDVM-Host de diciembre de 2026 o posterior: si instalaste la parte DMR antes, reinstálala.
 
 ## EA Station (parte TETRA)
 

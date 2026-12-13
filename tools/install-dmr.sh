@@ -35,6 +35,12 @@ build_g4klx() {   # nombre binario
   echo "== $name"
   rm -rf "$BUILD/$name"
   git clone -q --depth 1 "$G4KLX/$name.git" "$BUILD/$name"
+  # cambios propios de EA Station (tools/patches/<nombre>-*.patch); si ya no encajan, se compila el original
+  for p in "$SRC"/tools/patches/"$name"-*.patch; do
+    [ -f "$p" ] || continue
+    if (cd "$BUILD/$name" && git apply "$p"); then echo "   parche $(basename "$p") aplicado"
+    else echo "   AVISO: el parche $(basename "$p") ya no encaja con $name; se compila sin él"; fi
+  done
   (cd "$BUILD/$name" && make -s -j"$JOBS" "$bin" >/dev/null)
   install -m 755 "$BUILD/$name/$bin" "$DEST/bin/$bin"
   (cd "$BUILD/$name" && git rev-parse --short HEAD) > "$DEST/$name.commit"
