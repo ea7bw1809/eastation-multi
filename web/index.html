@@ -823,6 +823,8 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
     <div class="card"><h3>Pantalla Nextion <span class="r hint" id="nxStatus"></span></h3>
       <label class="sw"><input type="checkbox" id="nxEn"><span>Pantalla activada</span></label>
       <div class="form" style="margin-top:12px">
+        <label>Conexión<select id="nxTr"><option value="serial">Cable (puerto serie)</option><option value="wifi">Wi-Fi (pantalla ESP32)</option><option value="both">Cable y Wi-Fi</option></select><span class="hint">Nextion: siempre por cable. Pantalla ESP32: por cable o por Wi-Fi.</span></label>
+        <label>Puerto TCP (Wi-Fi)<input id="nxTcp" type="number" min="1024" max="65535" placeholder="7710"><span class="hint">Al que se conectan las pantallas ESP32</span></label>
         <label>Puerto serie<input id="nxPort"><span class="hint">GPIO de la Pi: /dev/serial0 · adaptador USB: /dev/ttyUSB0</span></label>
         <label>Velocidad<select id="nxBaud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
         <label>Refresco en reposo<span class="unit"><input id="nxRef" type="number" min="2" max="300"><i>s</i></span></label>
@@ -847,6 +849,20 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <label style="margin-top:10px">Al recibir un SDS<textarea id="nxSds" rows="3" spellcheck="false"></textarea></label>
       <label style="margin-top:10px">Emergencia (prioridad sobre todo)<textarea id="nxEm" rows="4" spellcheck="false"></textarea></label>
       <label style="margin-top:10px">Al registrarse un terminal<textarea id="nxReg" rows="2" spellcheck="false" placeholder="vacío = no hace nada"></textarea></label>
+    </div>
+    <div class="card" style="grid-column:1/-1"><h3>Pantalla ESP32 por Wi-Fi <span class="r hint" id="e32St"></span></h3>
+      <p class="hint" style="margin-bottom:12px">Para pantallas táctiles con ESP32 (CYD, ESP32-S3) con el firmware de EA Station. Con la pantalla conectada por cable, envíale la Wi-Fi: se conectará sola a la estación. Después pon «Conexión» en Wi-Fi y guarda.</p>
+      <div class="form">
+        <label>Red Wi-Fi (2,4 GHz)<input id="e32Ssid" autocomplete="off"></label>
+        <label>Contraseña de la Wi-Fi<input id="e32Pw" type="password" autocomplete="new-password"></label>
+        <label>Dirección de la estación<input id="e32Host" placeholder="automática"><span class="hint">Vacío = la IP actual de la Pi. Pon una IP fija o un nombre si la IP cambia.</span></label>
+      </div>
+      <div class="btns" style="margin-top:10px"><button class="btn p" id="e32Wifi" type="button">Enviar la Wi-Fi a la pantalla (por cable)</button><button class="btn" id="e32Cable" type="button">Volver al cable</button></div>
+      <h3 style="margin-top:18px">Firmware de la pantalla</h3>
+      <div class="hint" id="e32Fw">—</div>
+      <div class="btns" style="margin-top:8px"><input id="e32File" type="file" accept=".bin" style="max-width:260px"><button class="btn" id="e32Up" type="button">Subir firmware</button><button class="btn p" id="e32Ota" type="button">Actualizar pantalla</button></div>
+      <span class="hint">La pantalla descarga el firmware de la estación y se reinicia sola. Tiene que estar conectada (por Wi-Fi o por cable).</span>
+      <pre class="log" id="e32Rx" hidden></pre>
     </div>
   </div>
   <div class="btns"><button class="btn p" data-save="nx">Guardar pantalla</button><button class="btn" id="nxTpl">Plantilla EA8DLF</button><button class="btn" id="nxTpl400">Plantilla EA Station 3,2" (400×240)</button><button class="btn" id="nxTpl480">Plantilla EA Station 3,5" (480×320)</button></div>
@@ -1797,7 +1813,7 @@ function rfHealth(h){const g=a=>(a||[]).map(([n,v])=>`<div class="grow2"><span s
 
 let gains=[];
 const NX_MAP=[['#nxIdle','on_idle'],['#nxCs','on_call_start'],['#nxTick','on_call_tick'],['#nxCe','on_call_end'],['#nxSds','on_sds'],['#nxEm','on_emergency'],['#nxReg','on_register']];
-function fillNx(nx){$('#nxEn').checked=!!nx.enabled;$('#nxPort').value=nx.port;$('#nxBaud').value=String(nx.baud);$('#nxRef').value=nx.refresh_secs;$('#nxEnc').value=nx.encoding||'latin-1';
+function fillNx(nx){$('#nxEn').checked=!!nx.enabled;$('#nxTr').value=nx.transport||'serial';$('#nxTcp').value=nx.tcp_port||7710;const e3=nx.esp32||{};$('#e32Ssid').value=e3.ssid||'';$('#e32Pw').value=e3.password||'';$('#e32Host').value=e3.host||'';e32Load();$('#nxPort').value=nx.port;$('#nxBaud').value=String(nx.baud);$('#nxRef').value=nx.refresh_secs;$('#nxEnc').value=nx.encoding||'latin-1';
   $('#nxPost').value=nx.post_call_secs??20;$('#nxSdsS').value=nx.sds_secs??15;$('#nxEmS').value=nx.emergency_secs??25;$('#nxLc').value=nx.sds_line_chars??30;
   NX_MAP.forEach(([i,k])=>$(i).value=(nx[k]||[]).join('\n'))}
 const NX_TPL={on_idle:['page 0','t_ip.txt="IP: {ip:.18}"','t_temp.txt="{temp}°C"','t_volt.txt="{volt}"','t_hora.txt="{time}"','t_fecha.txt="{date}"','t_mcc.txt="{net_line:.30}"','t_hist1.txt="{hist1:.50}"','t_hist2.txt="{hist2:.50}"'],
@@ -1822,6 +1838,22 @@ async function nxTest(body){if(DEMO){toast('Demo: en la Pi esto se envía a la p
   const j=await r.json().catch(()=>({}));const o=$('#nxOut');o.hidden=false;o.textContent=j.ok?'Enviado:\n'+j.sent.join('\n'):'Error: '+(j.error||r.status)}
 $$('[data-nxt]').forEach(b=>b.onclick=()=>nxTest({event:b.dataset.nxt}));
 $('#nxSend').onclick=()=>{const c=$('#nxCmd').value.trim();if(c)nxTest({cmds:[c]})};
+async function e32Load(){try{const j=await (await fetch('api/esp32')).json();
+  $('#e32St').textContent=j.enabled?(j.clients.length?('conectadas: '+j.clients.join(', ')):'esperando pantallas en el puerto '+(j.port||'')):'Wi-Fi desactivada';
+  const f=j.firmware;$('#e32Fw').textContent=f?`Firmware subido: ${Math.round(f.size/1024)} KB · ${f.date} · md5 ${f.md5.slice(0,8)}`:'Sin firmware subido';
+  const rx=j.rx||[];$('#e32Rx').hidden=!rx.length;$('#e32Rx').textContent=rx.join('\n')}catch(e){}}
+async function e32Post(url,body){if(DEMO){toast('Demo: no se envía');return}
+  if(!AUTH){$('#login').classList.add('on');return}
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Basic '+AUTH},body:JSON.stringify(body||{})});
+  const j=await r.json().catch(()=>({}));toast(j.ok?(j.msg||'Hecho ✓'):'Error: '+(j.error||j.msg||r.status));e32Load()}
+$('#e32Wifi').onclick=()=>e32Post('api/esp32/wifi',{ssid:$('#e32Ssid').value,password:$('#e32Pw').value,host:$('#e32Host').value});
+$('#e32Cable').onclick=()=>e32Post('api/esp32/cable');
+$('#e32Ota').onclick=()=>{if(confirm('¿Actualizar el firmware de la pantalla? Se reiniciará sola.'))e32Post('api/esp32/ota')};
+$('#e32Up').onclick=async()=>{const f=$('#e32File').files[0];if(!f){toast('Elige el archivo .bin');return}
+  if(DEMO){toast('Demo: no se sube');return}if(!AUTH){$('#login').classList.add('on');return}
+  const r=await fetch('api/esp32/firmware',{method:'POST',headers:{'Content-Type':'application/octet-stream','Authorization':'Basic '+AUTH},body:f});
+  const j=await r.json().catch(()=>({}));toast(j.ok?'Firmware subido ✓':'Error: '+(j.error||r.status));e32Load()};
+
 function renderGains(){$('#gList').innerHTML=gains.map(([k,v],i)=>`<div class="grow"><input data-gk="${i}" value="${esc(k)}" placeholder="rx_gain_lna"><span class="unit"><input data-gv="${i}" type="number" step="0.5" value="${esc(v)}"><i>dB</i></span><button class="btn d" data-gd="${i}" aria-label="Quitar">×</button></div>`).join('')||'<div class="hint" style="margin-bottom:8px">Sin etapas: ganancias por defecto del driver</div>';
   $$('[data-gk]').forEach(e=>e.oninput=()=>gains[e.dataset.gk][0]=e.value.trim());
   $$('[data-gv]').forEach(e=>e.oninput=()=>gains[e.dataset.gv][1]=+e.value);
@@ -1841,7 +1873,7 @@ function payload(kind){
   if(kind==='hw'){const g={};gains.forEach(([k,v])=>{if(k)g[k]=v});
     return{rf:{enabled:$('#rEn').checked,device:$('#rDev').value.trim(),ppm_err:+$('#rPpm').value||0,sample_rate:+$('#rSr').value||0,rx_antenna:$('#rRxa').value.trim(),tx_antenna:$('#rTxa').value.trim(),gains:g}}}
   if(kind==='nx'){const L=i=>$(i).value.split('\n').map(x=>x.trim()).filter(Boolean);
-    return{nextion:{enabled:$('#nxEn').checked,port:$('#nxPort').value.trim(),baud:+$('#nxBaud').value,refresh_secs:+$('#nxRef').value||10,encoding:$('#nxEnc').value,
+    return{nextion:{enabled:$('#nxEn').checked,transport:$('#nxTr').value,tcp_port:+$('#nxTcp').value||7710,port:$('#nxPort').value.trim(),baud:+$('#nxBaud').value,refresh_secs:+$('#nxRef').value||10,encoding:$('#nxEnc').value,
       post_call_secs:+$('#nxPost').value||0,sds_secs:+$('#nxSdsS').value||15,emergency_secs:+$('#nxEmS').value||25,sds_line_chars:+$('#nxLc').value||30,
       ...Object.fromEntries(NX_MAP.map(([i,k])=>[k,L(i)]))}}}
   if(kind==='timers')return{timers:Object.assign(readFields('timers',TM_CALL),readFields('timers',TM_BREW))};

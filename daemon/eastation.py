@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -26,6 +26,8 @@ PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_us
 # page0 reposo · page1 voz · page3 emergencia · page4 SDS
 NEXTION_EA8DLF = {
     "enabled": False, "port": "/dev/serial0", "baud": 9600, "refresh_secs": 5, "encoding": "latin-1",
+    # serial: Nextion o pantalla ESP32 por cable · wifi: pantallas ESP32 que se conectan por TCP · both: las dos
+    "transport": "serial", "tcp_port": 7710, "esp32": {"ssid": "", "password": "", "host": ""},
     "post_call_secs": 20, "sds_secs": 15, "emergency_secs": 25, "sds_line_chars": 30,
     "on_idle": ['page 0', 't_ip.txt="IP: {ip:.18}"', 't_temp.txt="{temp}°C"', 't_volt.txt="{volt}"',
                 't_hora.txt="{time}"', 't_fecha.txt="{date}"', 't_mcc.txt="{net_line:.30}"',
@@ -1405,6 +1407,7 @@ class Config:
         d.pop("engine_dash", None)
         if d.get("dmr", {}).get("network", {}).get("password"): d["dmr"]["network"]["password"] = MASK
         if d.get("dmr", {}).get("network", {}).get("bm_api_key"): d["dmr"]["network"]["bm_api_key"] = MASK
+        if (d.get("nextion") or {}).get("esp32", {}).get("password"): d["nextion"]["esp32"]["password"] = MASK
         for x in d.get("dmr", {}).get("networks2") or []:
             if x.get("password"): x["password"] = MASK
         for x in d.get("dmr", {}).get("extra") or []:
@@ -3281,6 +3284,15 @@ def demo_loop(cfg):
 
 # --------------------------------------------------------------- Nextion
 NX = None
+ESP32_FW = "/var/lib/eastation/esp32/firmware.bin"
+
+def esp32_fw_info():
+    try:
+        st = os.stat(ESP32_FW); h = hashlib.md5()
+        with open(ESP32_FW, "rb") as f:
+            for b in iter(lambda: f.read(1 << 16), b""): h.update(b)
+        return {"size": st.st_size, "md5": h.hexdigest(), "date": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))}
+    except OSError: return None
 
 class Nextion:
     """Pantalla Nextion por puerto serie (texto + 0xFF 0xFF 0xFF).
@@ -3291,7 +3303,97 @@ class Nextion:
         self.state = "idle"; self.until = 0; self.last_idle = 0; self.last_tick = 0
         self.call = {}; self.calls = 0; self.emerg = {}
         self.hist = collections.deque(maxlen=10)       # historial de voz (más reciente primero)
+        self.clients = []; self.clock = threading.Lock(); self.srv = None; self.srv_port = None
+        self.rx = collections.deque(maxlen=50)        # lo último que han dicho las pantallas (EAS:…)
         threading.Thread(target=self.loop, daemon=True).start()
+
+    # ---------------------------------------------------------- pantallas ESP32 por Wi-Fi (TCP)
+    # Protocolo: el mismo que la Nextion (texto + FF FF FF). La pantalla se conecta a la estación,
+    # puerto tcp_port; al conectar se le manda la pantalla entera. Ver nextion/esp32/PROTOCOLO.md
+    def _wifi_on(self): return self.c["enabled"] and self.c.get("transport") in ("wifi", "both")
+    def _serial_on(self): return self.c["enabled"] and self.c.get("transport", "serial") in ("serial", "both")
+
+    def _server(self):
+        import socket
+        port = int(self.c.get("tcp_port") or 7710)
+        if not self._wifi_on():
+            if self.srv:
+                try: self.srv.close()
+                except Exception: pass
+                self.srv = None; self.srv_port = None
+                with self.clock:
+                    for cl in self.clients:
+                        try: cl[0].close()
+                        except Exception: pass
+                    self.clients = []
+            return
+        if self.srv and self.srv_port == port: return
+        if self.srv:
+            try: self.srv.close()
+            except Exception: pass
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("0.0.0.0", port)); srv.listen(4)
+        self.srv, self.srv_port = srv, port
+        threading.Thread(target=self._accept, args=(srv,), daemon=True).start()
+
+    def _accept(self, srv):
+        import socket
+        while self.srv is srv:
+            try: conn, addr = srv.accept()
+            except OSError: return
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            conn.settimeout(5)
+            with self.clock:
+                self.clients.append((conn, addr[0]))
+                while len(self.clients) > 4: self._drop(self.clients[0][0])
+            S.emit("config", text=f"Pantalla Wi-Fi conectada desde {addr[0]}")
+            self.page = None; self.last_idle = 0; self.redraw = True; self.ev.set()   # pantalla entera para la nueva
+            threading.Thread(target=self._reader, args=(conn, addr[0]), daemon=True).start()
+
+    def _reader(self, conn, ip):
+        buf = b""
+        conn.settimeout(None)
+        try:
+            while True:
+                d = conn.recv(512)
+                if not d: break
+                buf = (buf + d)[-2048:]
+                while b"\xff\xff\xff" in buf:
+                    line, buf = buf.split(b"\xff\xff\xff", 1)
+                    t = line.decode("utf-8", "replace").strip()
+                    if t: self.rx.appendleft(f"{time.strftime('%H:%M:%S')} {ip} {t[:120]}")
+        except OSError: pass
+        self._drop(conn)
+
+    def _drop(self, conn):
+        with self.clock:
+            if any(c is conn for c, _ in self.clients):
+                self.clients = [x for x in self.clients if x[0] is not conn]
+        try: conn.close()
+        except Exception: pass
+
+    def _write(self, data, serial=None, wifi=None):
+        serial = self._serial_on() if serial is None else serial
+        wifi = self._wifi_on() if wifi is None else wifi
+        if serial:
+            if self.fd is None: self.fd = self.open()
+            os.write(self.fd, data)
+        if wifi:
+            with self.clock: cl = list(self.clients)
+            for conn, _ in cl:
+                try: conn.sendall(data)
+                except OSError: self._drop(conn)
+
+    def esp32(self, cmd, obj, serial=None, wifi=None):
+        """Orden propia para la pantalla ESP32: eas.<cmd>=<json> + FF FF FF (una Nextion la ignora)."""
+        line = f"eas.{cmd}=" + json.dumps(obj, ensure_ascii=True, separators=(",", ":"))
+        self._write(line.encode() + b"\xff\xff\xff", serial, wifi)
+        return line
+
+    def wifi_status(self):
+        with self.clock: ips = [ip for _, ip in self.clients]
+        return {"enabled": self._wifi_on(), "port": self.srv_port, "clients": ips, "rx": list(self.rx)[:10]}
 
     @property
     def c(self): return deep_merge(NEXTION_EA8DLF, self.cfg.data.get("nextion", {}))
@@ -3317,6 +3419,8 @@ class Nextion:
 
     def reload(self):
         self.close(); self.last_idle = 0; self.state = "idle"; self.ev.set()
+        try: self._server()
+        except OSError as e: self.status = "error Wi-Fi: " + str(e)
 
     def send(self, cmds, extra=None):
         vals = {k: str(v).replace('"', "'") for k, v in self.vars().items()}
@@ -3332,8 +3436,7 @@ class Nextion:
                 if line == self.page: continue          # no repetir la página (evita parpadeo)
                 self.page = line
             out.append(line)
-            if self.fd is None: self.fd = self.open()
-            os.write(self.fd, line.encode(enc, "replace") + b"\xff\xff\xff")
+            self._write(line.encode(enc, "replace") + b"\xff\xff\xff")
             time.sleep(0.008)
         return out
 
@@ -3405,7 +3508,10 @@ class Nextion:
             self.ev.wait(timeout=1); self.ev.clear()
             c = self.c
             if not c["enabled"]:
-                self.close(); self.status = "apagada"; continue
+                self.close(); self.status = "apagada"
+                try: self._server()
+                except OSError: pass
+                continue
             try:
                 now = time.time()
                 while self.q:
@@ -3439,9 +3545,19 @@ class Nextion:
                     if self.state == "call": self.send(c["on_call_start"], self.call)
                 if self.state == "call" and now - self.last_tick >= 1:
                     self.send(c["on_call_tick"], self.call); self.last_tick = now
+                if getattr(self, "redraw", False):       # pantalla Wi-Fi recién conectada
+                    self.redraw = False
+                    if self.state == "call": self.send(c["on_call_start"], self.call)
+                    elif self.state == "emergency": self.send(c["on_emergency"], self.emerg)
                 if self.state == "idle" and now - self.last_idle >= int(c["refresh_secs"] or 5):
                     self.send(c["on_idle"]); self.last_idle = now
-                self.status = "conectada en " + c["port"]
+                self._server()
+                st = []
+                if self._serial_on(): st.append("cable " + c["port"])
+                if self._wifi_on():
+                    with self.clock: n = len(self.clients)
+                    st.append(f"Wi-Fi :{self.srv_port} ({n} pantalla{'s' if n != 1 else ''})")
+                self.status = "conectada · " + " + ".join(st) if st else "sin conexión elegida"
             except Exception as e:
                 self.status = "error: " + str(e); self.close(); time.sleep(5)
 
@@ -3504,6 +3620,16 @@ class Handler(BaseHTTPRequestHandler):
             n = int(parse_qs(u.query).get("n", ["200"])[0])
             return self._send(200, {"lines": list(S.rawlog)[-n:]})
         if p == "/api/events": return self._sse()
+        if p == "/api/esp32":
+            st = NX.wifi_status() if NX else {"enabled": False, "clients": [], "rx": []}
+            st["firmware"] = esp32_fw_info()
+            return self._send(200, st)
+        if p == "/esp32/firmware.bin":            # lo descarga la pantalla al actualizarse (sin contraseña)
+            try:
+                with open(ESP32_FW, "rb") as f: data = f.read()
+            except OSError: return self._send(404, {"error": "sin firmware"})
+            self.send_response(200); self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         if p == "/api/update": return self._send(200, UPD.info())
         if p == "/api/dmr":
             st = dmr_status(self.cfg.data) if not self.demo else {
@@ -3635,6 +3761,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         p = urlparse(self.path).path
         if not self._auth(): return
+        if p == "/api/esp32/firmware":            # firmware de la pantalla ESP32 (binario tal cual)
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            if not 1024 < n <= 16 << 20: return self._send(400, {"ok": False, "error": "tamaño no válido"})
+            data = self.rfile.read(n)
+            if data[:1] != b"\xe9": return self._send(400, {"ok": False, "error": "no parece un firmware de ESP32 (.bin)"})
+            if self.demo: return self._send(200, {"ok": True, "msg": "demo: no se guarda", "firmware": {"size": n}})
+            os.makedirs(os.path.dirname(ESP32_FW), exist_ok=True)
+            with open(ESP32_FW + ".part", "wb") as f: f.write(data)
+            os.replace(ESP32_FW + ".part", ESP32_FW)
+            return self._send(200, {"ok": True, "firmware": esp32_fw_info()})
         unit = self.cfg.data["engine"]["unit"]
         try: body = self._body()
         except Exception: return self._send(400, {"error": "json"})
@@ -3686,6 +3822,33 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._send(400, {"ok": False, "error": str(e)})
             return self._send(404, {"error": "acción"})
+        if p in ("/api/esp32/wifi", "/api/esp32/cable", "/api/esp32/ota"):
+            if not NX: return self._send(500, {"ok": False, "error": "sin pantalla"})
+            nx = self.cfg.data.setdefault("nextion", {}); e = nx.setdefault("esp32", {})
+            si = sysinfo(); ip = (si.get("ip") or [""])[0]
+            try:
+                if p == "/api/esp32/wifi":            # se manda por cable: la pantalla aún no está en la Wi-Fi
+                    for k in ("ssid", "host"):
+                        if k in body: e[k] = str(body[k]).strip()[:64]
+                    if "password" in body and body["password"] != MASK: e["password"] = str(body["password"])[:64]
+                    if not e.get("ssid"): return self._send(400, {"ok": False, "error": "falta el nombre de la red Wi-Fi"})
+                    host = e.get("host") or ip
+                    port = int(nx.get("tcp_port") or 7710)
+                    if not self.demo: self.cfg.save()
+                    line = NX.esp32("wifi", {"ssid": e["ssid"], "pass": e.get("password", ""), "host": host, "port": port},
+                                    serial=True, wifi=False) if not self.demo else "demo"
+                    return self._send(200, {"ok": True, "msg": f"Datos enviados por cable: la pantalla se conectará a {host}:{port}. "
+                                            "Pon «Conexión» en Wi-Fi para que la estación la atienda."})
+                if p == "/api/esp32/cable":
+                    if not self.demo: NX.esp32("cable", {}, serial=False, wifi=True)
+                    return self._send(200, {"ok": True, "msg": "Orden enviada: la pantalla vuelve al cable"})
+                fw = esp32_fw_info()
+                if not fw: return self._send(400, {"ok": False, "error": "primero sube el firmware (.bin)"})
+                url = f"http://{e.get('host') or ip}:{self.server.server_address[1]}/esp32/firmware.bin"
+                if not self.demo: NX.esp32("ota", {"url": url, "size": fw["size"], "md5": fw["md5"]})
+                return self._send(200, {"ok": True, "msg": f"Orden de actualización enviada ({fw['size'] // 1024} KB). La pantalla se reiniciará sola."})
+            except OSError as ex:
+                return self._send(500, {"ok": False, "error": "no se pudo enviar: " + str(ex)})
         if p == "/api/nextion/test":
             if not NX: return self._send(500, {"ok": False, "error": "sin Nextion"})
             try:

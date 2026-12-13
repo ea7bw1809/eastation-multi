@@ -47,6 +47,10 @@ En **Modo y DMR** se activan DMR, YSF/C4FM y NXDN (uno, dos o los tres) y se eli
 ---
 
 
+### Pantalla ESP32 por Wi-Fi (en preparación)
+
+Además de la Nextion, el panel ya puede atender pantallas táctiles con ESP32 (CYD, ESP32-S3) que hablan el mismo protocolo, por cable o por **Wi-Fi**: en Pantalla Nextion → «Conexión» eliges cable, Wi-Fi o los dos. Desde «Pantalla ESP32 por Wi-Fi» se le envía la red Wi-Fi por cable, se sube su firmware y se actualiza sin conectarla al PC. El firmware de la pantalla está en preparación. Protocolo: `nextion/esp32/PROTOCOLO.md`; para probar sin pantalla, `tools/esp32-sim.py`.
+
 ### Redes DMR adicionales
 
 Además de BrandMeister, puedes conectar hasta dos redes DMR más a la vez (TGIF, FreeDMR, DMR+…), en DMR → Redes DMR adicionales. Cada una lleva un **prefijo** (8, 9 o 1): en el walkie marcas el prefijo delante del TG y DMRGateway lo manda a esa red sin el prefijo. Con prefijo 8, el TG 8000091 va al TG 91 de la red adicional y lo que llega de ella aparece en el walkie como TG 8000091. El resto de TG sigue yendo a BrandMeister. Solo se aplica al canal DMR principal.
