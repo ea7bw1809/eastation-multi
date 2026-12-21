@@ -12,12 +12,12 @@ EA Station - daemon de control para estación base TETRA
 Solo usa la librería estándar de Python (nada que instalar).
 Modo demo:  python3 eastation.py --demo --port 8080 --web ../web
 """
-import argparse, base64, hashlib, json, math, os, random, re, shutil, subprocess
+import argparse, base64, hashlib, json, math, os, random, re, shutil, signal, subprocess
 import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -558,9 +558,12 @@ class LastHeard:
     FIELDS = ("start", "dur", "issi", "callsign", "name", "city", "region", "country", "cc",
               "gssi", "ts", "source", "mode")
 
+    RAM_DIR = "/run/eastation"
+
     def __init__(self, cfg, path):
         import sqlite3
         self.cfg = cfg; self.lock = threading.Lock(); self.last_prune = 0
+        self.sd_path = path; self.ram = False; self.synced = None; self.sync_changes = 0
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL"); self.db.execute("PRAGMA synchronous=NORMAL")
@@ -618,6 +621,67 @@ class LastHeard:
     def clear(self):
         with self.lock: self.db.execute("DELETE FROM calls"); self.db.commit()
 
+    # --- modo coche: la base de datos trabaja en RAM y se copia a la SD de vez en cuando y al apagar
+    def to_ram(self):
+        import sqlite3
+        with self.lock:
+            if self.ram: return True
+            os.makedirs(self.RAM_DIR, exist_ok=True)
+            ram = os.path.join(self.RAM_DIR, os.path.basename(self.sd_path))
+            for x in ("", "-wal", "-shm"):
+                try: os.remove(ram + x)
+                except OSError: pass
+            dst = sqlite3.connect(ram, check_same_thread=False)
+            self.db.backup(dst)
+            dst.execute("PRAGMA journal_mode=WAL"); dst.execute("PRAGMA synchronous=OFF")
+            self.db.close()                                   # al cerrar, la SD queda sin -wal pendiente
+            self.db = dst; self.ram = True; self.synced = time.time(); self.sync_changes = dst.total_changes
+        return True
+
+    def _flush(self):
+        """Copia la base de datos de la RAM a la SD de golpe: o queda la copia nueva entera, o la anterior."""
+        import sqlite3
+        if not self.ram: return False
+        if self.db.total_changes == self.sync_changes and self.synced: return True
+        tmp = self.sd_path + ".tmp"
+        try: os.remove(tmp)
+        except OSError: pass
+        d = sqlite3.connect(tmp); self.db.backup(d); d.execute("PRAGMA journal_mode=DELETE"); d.close()
+        with open(tmp, "rb") as f: os.fsync(f.fileno())
+        for x in ("-wal", "-shm"):
+            try: os.remove(self.sd_path + x)
+            except OSError: pass
+        os.replace(tmp, self.sd_path)
+        try:
+            fd = os.open(os.path.dirname(self.sd_path), os.O_RDONLY); os.fsync(fd); os.close(fd)
+        except OSError: pass
+        self.synced = time.time(); self.sync_changes = self.db.total_changes
+        return True
+
+    def flush(self):
+        with self.lock:
+            try: return self._flush()
+            except Exception as e: print("modo coche: no se pudo copiar el historial a la SD:", e); return False
+
+    def to_sd(self):
+        import sqlite3
+        with self.lock:
+            if not self.ram: return True
+            self._flush()
+            ram = self.db; self.db = sqlite3.connect(self.sd_path, check_same_thread=False)
+            self.db.execute("PRAGMA journal_mode=WAL"); self.db.execute("PRAGMA synchronous=NORMAL")
+            path = os.path.join(self.RAM_DIR, os.path.basename(self.sd_path)); ram.close()
+            for x in ("", "-wal", "-shm"):
+                try: os.remove(path + x)
+                except OSError: pass
+            self.ram = False
+        return True
+
+    def sync_loop(self):
+        while True:
+            time.sleep(60)
+            if self.ram and time.time() - (self.synced or 0) >= CAR_SYNC_MIN * 60: self.flush()
+
     MODE_SQL = {"dmr": "mode = 'dmr'", "ysf": "mode = 'ysf'", "nxdn": "mode = 'nxdn'", "tetra": "COALESCE(mode,'') = ''"}
     WHO = "COALESCE(NULLIF(UPPER(callsign),''), issi)"      # una persona = un indicativo (aunque tenga DMR ID, ISSI…)
 
@@ -672,8 +736,11 @@ class TermDB:
     Usa la misma base de datos que el Last Heard. La señal se guarda como mucho 1 vez/min por terminal."""
     KEYS = ("issi", "callsign", "name", "city", "region", "country", "cc", "first", "last", "regs", "rssi_kind")
 
+    @property
+    def db(self): return self.lh.db                          # en modo coche, la de la RAM
+
     def __init__(self, lh):
-        self.lh = lh; self.db = lh.db; self.lock = lh.lock; self.last_sample = {}
+        self.lh = lh; self.lock = lh.lock; self.last_sample = {}
         with self.lock:
             self.db.execute("CREATE TABLE IF NOT EXISTS terminals (issi TEXT PRIMARY KEY, callsign TEXT, name TEXT, city TEXT,"
                             " region TEXT, country TEXT, cc TEXT, first REAL, last REAL, regs INTEGER DEFAULT 0, rssi_kind TEXT)")
@@ -832,6 +899,15 @@ WATCHDOG_TXT = """# EA Station: si la Raspberry se cuelga, el watchdog del chip 
 RuntimeWatchdogSec=15
 RebootWatchdogSec=2min
 """
+# Modo coche: logs del sistema solo en RAM y el historial en RAM, copiado a la SD cada 15 min y al apagar
+CAR_FLAG = "/var/lib/eastation/modo-coche"
+CAR_JOURNALD = "/etc/systemd/journald.conf.d/eastation-coche.conf"
+CAR_JOURNALD_TXT = """# EA Station: modo coche. Los logs del sistema van solo a la RAM (se pierden al apagar)
+[Journal]
+Storage=volatile
+RuntimeMaxUse=30M
+"""
+CAR_SYNC_MIN = 15
 LOG2RAM_URL = "https://codeload.github.com/azlux/log2ram/tar.gz/a6bc20ad038ec8b3341fca6b653c5094ee3f8524"
 
 # ----------------------------------------------- placa SX1255 (SXceiver / µCell)
@@ -910,6 +986,10 @@ class SysCare:
             st["written_mb_day"] = round(st["written_mb"] / max(up / 86400, 1 / 24), 1)
             st["uptime_h"] = round(up / 3600, 1)
         except Exception: st["written_mb"] = None
+        st["car_mode"] = os.path.exists(CAR_FLAG)
+        st["car_db_ram"] = bool(LH and LH.ram)
+        st["car_synced"] = LH.synced if LH and LH.ram else None
+        st["car_sync_min"] = CAR_SYNC_MIN
         st["watchdog_dev"] = os.path.exists("/dev/watchdog")
         st["watchdog_conf"] = os.path.exists(WATCHDOG_CONF)
         ok, out = _run(["systemctl", "show", "-p", "RuntimeWatchdogUSec", "--value"], 10)
@@ -956,10 +1036,27 @@ class SysCare:
         except Exception as e: return False, "log2ram: " + str(e)[:160]
         finally: shutil.rmtree(tmp, ignore_errors=True)
 
+    def car(self, on):
+        """Modo coche: para un hotspot que se apaga de golpe al quitar el contacto."""
+        if on:
+            os.makedirs(os.path.dirname(CAR_JOURNALD), exist_ok=True)
+            with open(CAR_JOURNALD, "w") as f: f.write(CAR_JOURNALD_TXT)
+            open(CAR_FLAG, "w").close()
+        else:
+            for f in (CAR_JOURNALD, CAR_FLAG):
+                try: os.remove(f)
+                except OSError: pass
+        ok, out = _run(["systemctl", "restart", "systemd-journald"])
+        if LH: (LH.to_ram if on else LH.to_sd)()
+        if not ok: return False, out
+        return True, (f"Modo coche activado: logs e historial en RAM (el historial se copia a la SD cada {CAR_SYNC_MIN} min y al apagar)"
+                      if on else "Modo coche desactivado: todo vuelve a la tarjeta SD")
+
     def run(self, act):
         """Ejecuta una acción en segundo plano y deja el resultado en msg."""
         if self.busy: return False, "ya hay una acción en marcha"
         fn = {"journald": self.journald, "log2ram": self.log2ram,
+              "car_on": lambda: self.car(True), "car_off": lambda: self.car(False),
               "watchdog_on": lambda: self.watchdog(True), "watchdog_off": lambda: self.watchdog(False)}.get(act)
         if not fn: return False, "acción desconocida"
         def job():
@@ -1067,7 +1164,7 @@ DEFAULT_CFG = {
                            "ysf": {"tx_freq_hz": 438300000, "rx_freq_hz": 430700000},
                            "nxdn": {"tx_freq_hz": 438400000, "rx_freq_hz": 430800000}},
             "ysf": {"startup": "", "inactivity_min": 10, "revert": False, "wiresx_passthrough": False},
-            "remote_mode": {"enabled": False, "tetra_issis": "", "dmr_ids": "", "ysf_calls": "", "nxdn_ids": "", "code_base": 9970},
+            "remote_mode": {"enabled": False, "allow_off": False, "tetra_issis": "", "dmr_ids": "", "ysf_calls": "", "nxdn_ids": "", "code_base": 9970},
             "nxdn": {"id": "", "ran": 1, "static": "", "startup": ""},
             # canales extra (solo «cada modo en su frecuencia»): otro DMR, YSF o NXDN con su frecuencia y su red
             "extra": [],
@@ -2143,8 +2240,8 @@ REMOTE_RESERVED = {4000, 5000, 9990, 9999}
 def remote_codes(c=None):
     try: b = int(((((c or CFG.data).get("dmr") or {}).get("remote_mode")) or {}).get("code_base") or 9970)
     except (TypeError, ValueError, AttributeError): b = 9970
-    return {"tetra": b, "mmdvm": b + 1, "multi": b + 2}
-REMOTE_DGID = {"tetra": 90, "mmdvm": 91, "multi": 92}             # YSF: DG-ID de TX
+    return {"tetra": b, "mmdvm": b + 1, "multi": b + 2, "off": b + 3}
+REMOTE_DGID = {"tetra": 90, "mmdvm": 91, "multi": 92, "off": 93}  # YSF: DG-ID de TX
 REMOTE_TO_MODE = {"tetra": "tetra", "mmdvm": "dmr", "multi": "both"}
 _remote_last = [0.0]
 
@@ -2156,13 +2253,16 @@ def remote_mode_request(target, via, who, ident):
     c = CFG.data if CFG else None
     if not c: return False, "sin configuración"
     rm = (c.get("dmr") or {}).get("remote_mode") or {}
-    if not rm.get("enabled"): return False, "el cambio de modo desde el walkie está apagado"
+    if target == "off":
+        if not rm.get("allow_off"): return False, "apagar desde el walkie está desactivado"
+    elif not rm.get("enabled"): return False, "el cambio de modo desde el walkie está apagado"
     allowed = _idlist(rm.get({"tetra": "tetra_issis", "dmr": "dmr_ids", "ysf": "ysf_calls", "nxdn": "nxdn_ids"}[via]))
     key = str(ident).strip().upper()
     if via == "ysf": key = key.split("-")[0].split("/")[0]
     if key not in allowed:
-        S.emit("alert", level="warn", what="modo", text=f"Cambio de modo desde {via.upper()} de {who} no autorizado")
+        S.emit("alert", level="warn", what="modo", text=("Apagado" if target == "off" else "Cambio de modo") + f" desde {via.upper()} de {who} no autorizado")
         return False, "no autorizado"
+    if target == "off": return remote_poweroff(who, via)
     new = REMOTE_TO_MODE[target]
     why = ("ya estás en ese modo" if new == radio_mode(c) else
            "TETRA + MMDVM necesita una Raspberry Pi 4 o 5" if new == "both" and not can_simultaneous()[0] else
@@ -2180,6 +2280,18 @@ def remote_mode_request(target, via, who, ident):
         S.emit("config", text=(f"Modo {label} activo (desde el walkie {who})" if ok else f"No se pudo pasar a {label}: {str(msg)[:150]}"))
     threading.Thread(target=run, daemon=True).start()
     return True, f"Cambiando a {label}"
+
+def remote_poweroff(who, via):
+    """Apagado limpio pedido desde un walkie autorizado (p. ej. antes de quitar el contacto del coche)."""
+    if _remote_last[0] < 0: return False, "ya se está apagando"
+    _remote_last[0] = -1
+    S.emit("engine", state="apagar", text=f"Apagando la Raspberry (desde el walkie {who}, {via.upper()})")
+    def run():
+        time.sleep(4)                                         # que termine la transmisión que lo ha pedido
+        if LH: LH.flush()
+        if not getattr(Handler, "demo", False): subprocess.Popen(["systemctl", "poweroff"])
+    threading.Thread(target=run, daemon=True).start()
+    return True, "Apagando la Raspberry. Para encenderla, quita y pon la alimentacion"
 
 class SdsCommands:
     """Órdenes en SDS de texto al ISSI 9999 desde walkies autorizados:
@@ -2212,6 +2324,10 @@ class SdsCommands:
             if not tgt: return self.reply(issi, "Modos: MODO TETRA · MODO MMDVM · MODO MULTI")
             ok, msg = remote_mode_request(tgt, "tetra", S.who(issi)[0], issi)
             if msg != "no autorizado" and msg != "el cambio de modo desde el walkie está apagado": self.reply(issi, msg)
+            return
+        if cmd in ("apagar", "shutdown", "poweroff"):
+            ok, msg = remote_mode_request("off", "tetra", S.who(issi)[0], issi)
+            if msg not in ("no autorizado", "apagar desde el walkie está desactivado"): self.reply(issi, msg)
             return
         sc = self.cfg.data["services"]["sdscmd"]
         if not sc.get("enabled"): return
@@ -4193,12 +4309,13 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(rmb, dict):
                     rm = d.setdefault("remote_mode", {})
                     if "enabled" in rmb: rm["enabled"] = bool(rmb["enabled"])
+                    if "allow_off" in rmb: rm["allow_off"] = bool(rmb["allow_off"])
                     for k in ("tetra_issis", "dmr_ids", "ysf_calls", "nxdn_ids"):
                         if k in rmb: rm[k] = ", ".join(sorted(_idlist(rmb[k])))[:300]
                     if str(rmb.get("code_base", "")).strip():
                         cb = int(rmb["code_base"])
-                        if not 100 <= cb <= 9999997: raise ValueError("número para cambiar de modo: entre 100 y 9999997")
-                        bad = REMOTE_RESERVED & {cb, cb + 1, cb + 2}
+                        if not 100 <= cb <= 9999996: raise ValueError("número para cambiar de modo: entre 100 y 9999996")
+                        bad = REMOTE_RESERVED & {cb, cb + 1, cb + 2, cb + 3}
                         if bad: raise ValueError(f"número para cambiar de modo: el {min(bad)} lo usan las redes (Parrot, info…); elige otro")
                         rm["code_base"] = cb
                 nw = b.get("network") or {}
@@ -4334,6 +4451,15 @@ def main():
     RID = RadioID(cfg, os.path.join(a.data, "radioid.sqlite"))
     if not a.demo: threading.Thread(target=RID.loop, daemon=True).start()
     LH = LastHeard(cfg, os.path.join(a.data, "lastheard.sqlite"))
+    if not a.demo and os.path.exists(CAR_FLAG):
+        try: LH.to_ram(); print("modo coche: historial en RAM")
+        except Exception as e: print("modo coche:", e)
+    threading.Thread(target=LH.sync_loop, daemon=True).start()
+    def _term(*_):                                            # al apagar: el historial de la RAM a la SD
+        try:
+            if LH and LH.ram: LH.flush()
+        finally: os._exit(0)
+    signal.signal(signal.SIGTERM, _term)
     TDB = TermDB(LH); TDB.load()
     SDSCMD = SdsCommands(cfg)
     HL = Health(cfg); threading.Thread(target=HL.loop, daemon=True).start()

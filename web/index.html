@@ -710,13 +710,16 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <label>DMR ID autorizados<input id="rmDmr" placeholder="p. ej. 2147630"></label>
       <label>Indicativos YSF autorizados<input id="rmYsf" placeholder="p. ej. EA7BW"></label>
       <label>NXDN ID autorizados<input id="rmNxdn" placeholder="p. ej. 12345"></label>
-      <label>Número para DMR y NXDN<input id="rmBase" type="number" min="100" placeholder="9970"><span class="hint">Se usan este y los dos siguientes. No uses 9990 (Parrot), 4000, 5000 ni 9999: los usan las redes</span></label>
+      <label>Número para DMR y NXDN<input id="rmBase" type="number" min="100" placeholder="9970"><span class="hint">Se usan este y los tres siguientes. No uses 9990 (Parrot), 4000, 5000 ni 9999: los usan las redes</span></label>
     </div>
     <div style="overflow-x:auto"><table class="rftb"><thead><tr><th>Para pasar a</th><th>TETRA (SDS al ISSI 9999)</th><th>DMR (llamada privada)</th><th>YSF (DG-ID de TX)</th><th>NXDN (grupo)</th></tr></thead><tbody>
       <tr><td><b>TETRA</b></td><td><code>MODO TETRA</code></td><td class="rmc0">9970</td><td>90</td><td class="rmc0">9970</td></tr>
       <tr><td><b>DMR · YSF · NXDN</b></td><td><code>MODO MMDVM</code></td><td class="rmc1">9971</td><td>91</td><td class="rmc1">9971</td></tr>
       <tr><td><b>TETRA + DMR · YSF · NXDN</b> <span class="hint">(Pi 4/5)</span></td><td><code>MODO MULTI</code></td><td class="rmc2">9972</td><td>92</td><td class="rmc2">9972</td></tr>
+      <tr id="rmOffRow"><td><b>Apagar la Raspberry</b></td><td><code>APAGAR</code></td><td class="rmc3">9973</td><td>93</td><td class="rmc3">9973</td></tr>
     </tbody></table></div>
+    <label class="sw" style="margin-top:10px"><input type="checkbox" id="rmOff"><span>Permitir apagar la Raspberry desde el walkie</span></label>
+    <div class="hint" style="margin-top:4px">Apagado limpio, sin dañar la tarjeta SD: útil en el coche antes de quitar el contacto. Solo obedece a los walkies autorizados de arriba, aunque el cambio de modo esté desactivado. Para volver a encenderla, quita y pon la alimentación.</div>
     <div class="hint" style="margin-top:8px">Haz un PTT corto (1-2 s). En YSF pon el DG-ID de TX en 90, 91 o 92 solo para la orden y vuelve luego al tuyo. En TETRA también vale <code>MODO TETRA</code> cuando estás en TETRA + MMDVM. Se guarda con «Guardar y aplicar».</div>
   </div>
 </section>
@@ -1063,6 +1066,8 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
       <div class="hlst" id="sdSt"></div>
       <div class="hint" style="margin-top:10px">El límite deja los logs en 50 MB y 2 semanas. Con log2ram los logs se escriben en RAM y se pasan a la SD una vez al día, así la tarjeta dura mucho más.</div>
       <div class="btns"><button class="btn" id="sdJd">Limitar los logs</button><button class="btn p" id="sdL2r">Instalar log2ram</button></div>
+      <div class="hint" style="margin-top:14px"><b>Modo coche</b>: para un hotspot que se apaga de golpe al quitar el contacto. Los logs del sistema van solo a la RAM y el historial de pases trabaja en RAM y se copia a la SD cada 15 minutos y al apagar. Si se corta la luz, como mucho se pierden los últimos minutos del historial, y la tarjeta casi no se escribe.</div>
+      <div class="btns"><button class="btn p" id="carOn">Activar modo coche</button><button class="btn d" id="carOff" hidden>Desactivar modo coche</button></div>
     </div>
     <div class="card"><h3>Watchdog</h3>
       <div class="hlst" id="wdSt"></div>
@@ -1264,7 +1269,7 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;$('#dTa').checked=d.talker_alias!==false;$('#dTaf').value=d.ta_format||'7bit';$('#dTah').checked=!!d.ta_only_hotspot;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
-  const rm=d.remote_mode||{};$('#rmOn').checked=!!rm.enabled;$('#rmTetra').value=rm.tetra_issis||'';$('#rmDmr').value=rm.dmr_ids||'';$('#rmYsf').value=rm.ysf_calls||'';$('#rmBase').value=rm.code_base||9970;rmCodes();$('#rmNxdn').value=rm.nxdn_ids||'';
+  const rm=d.remote_mode||{};$('#rmOn').checked=!!rm.enabled;$('#rmTetra').value=rm.tetra_issis||'';$('#rmDmr').value=rm.dmr_ids||'';$('#rmYsf').value=rm.ysf_calls||'';$('#rmBase').value=rm.code_base||9970;$('#rmOff').checked=!!rm.allow_off;rmCodes();$('#rmNxdn').value=rm.nxdn_ids||'';
   const y=d.ysf||{};$('#yStart').value=y.startup||'';ysfLoad();nxLoad();$('#yInact').value=y.inactivity_min??10;$('#yRev').checked=!!y.revert;$('#yWx').checked=!!y.wiresx_passthrough;
   const nx=d.nxdn||{};$('#nId').value=nx.id||'';$('#nRan').value=nx.ran??1;$('#nStatic').value=nx.static||'';
   EXTRA=(d.extra||[]).map((x,i)=>({...x,from:i,net:{...(x.net||{})}}));
@@ -1292,8 +1297,8 @@ function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='bo
   $('#dBand').innerHTML=`TX DMR permitido: ${mhz(dl-252000)}–${mhz(dl+252000)} MHz (sin pisar ${mhz(dl)}) ${ok(tx,dl)?'✓':'<b style="color:var(--bad)">✗</b>'}<br>RX DMR permitido: ${mhz(ul-252000)}–${mhz(ul+252000)} MHz (sin pisar ${mhz(ul)}) ${ok(rx,ul)?'✓':'<b style="color:var(--bad)">✗</b>'}`}
 $$('#mdModes .mode').forEach(m=>m.onclick=()=>{if(m.classList.contains('off'))return;MDsel=m.dataset.mode;mdRender()});
 ['#dTx','#dRx','#dDup','#cfDMRTx','#cfDMRRx','#cfYSFTx','#cfYSFRx','#cfNXDNTx','#cfNXDNRx'].forEach(id=>$(id).addEventListener('input',mdBand));['#mDmr','#mYsf','#mNxdn'].forEach(id=>$(id).addEventListener('change',mdBand));$('#dDup').addEventListener('change',mdBand);
-function rmCodes(){const b=parseInt($('#rmBase').value,10)||9970,bad=[4000,5000,9990,9999].filter(x=>x>=b&&x<=b+2);
-  [0,1,2].forEach(i=>$$('.rmc'+i).forEach(e=>e.textContent=b+i));$('#rmBase').style.borderColor=bad.length?'var(--bad)':''}
+function rmCodes(){const b=parseInt($('#rmBase').value,10)||9970,bad=[4000,5000,9990,9999].filter(x=>x>=b&&x<=b+3);
+  [0,1,2,3].forEach(i=>$$('.rmc'+i).forEach(e=>e.textContent=b+i));$('#rmBase').style.borderColor=bad.length?'var(--bad)':''}
 $('#rmBase').addEventListener('input',rmCodes);
 /* ---- canales (cada modo en su frecuencia, con modos repetidos) ---- */
 var EXTRA=[],CHED=null,CHMODE='dmr';
@@ -1383,7 +1388,7 @@ $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId')
   network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value,bm_api_key:$('#dNk').value},
   networks2:[0,1].map(k=>({enabled:$('#n2On'+k).checked,name:$('#n2Nm'+k).value,host:$('#n2Hs'+k).value,port:+$('#n2Pt'+k).value||62031,password:$('#n2Pw'+k).value,prefix:+$('#n2Px'+k).value})),
   modes:{dmr:$('#mDmr').checked,ysf:$('#mYsf').checked,nxdn:$('#mNxdn').checked},
-  remote_mode:{enabled:$('#rmOn').checked,tetra_issis:$('#rmTetra').value,dmr_ids:$('#rmDmr').value,ysf_calls:$('#rmYsf').value,nxdn_ids:$('#rmNxdn').value,code_base:$('#rmBase').value},
+  remote_mode:{enabled:$('#rmOn').checked,allow_off:$('#rmOff').checked,tetra_issis:$('#rmTetra').value,dmr_ids:$('#rmDmr').value,ysf_calls:$('#rmYsf').value,nxdn_ids:$('#rmNxdn').value,code_base:$('#rmBase').value},
   ysf:{startup:$('#yStart').value,inactivity_min:$('#yInact').value,revert:$('#yRev').checked,wiresx_passthrough:$('#yWx').checked},
   nxdn:{id:$('#nId').value,ran:$('#nRan').value,static:$('#nStatic').value},layout:MDlay,
   extra:EXTRA.map(x=>({mode:x.mode,tx_mhz:mhz(x.tx_freq_hz),rx_mhz:mhz(x.rx_freq_hz),net:x.net,from:x.from??-1})),
@@ -1600,6 +1605,7 @@ function careRender(){const c=ST.care;if(!c)return;const y=(b,t,f,cl)=>`<span cl
   $('#sdSt').innerHTML=[['Límite de logs',y(c.journald_limits,'Activado','Sin límite')],
     ['log2ram',c.log2ram_active?'<span class="ok">Activo (logs en RAM)</span>':c.log2ram_installed?'<span class="warn">Instalado: reinicia la Raspberry</span>':'<span class="warn">No instalado</span>'],
     ['Logs del sistema',MB(c.journal_bytes)+' · /var/log '+MB(c.varlog_bytes)],
+    ['Modo coche',c.car_mode?'<span class="ok">Activado</span>'+(c.car_synced?` <span class="hint">copia en la SD: hace ${ago(c.car_synced)}</span>`:''):'<span class="hint">Desactivado</span>'],
     ['Escrito en la SD',c.written_mb!=null?`${c.written_mb} MB desde el arranque (≈ ${c.written_mb_day} MB/día)`:'—']]
     .map(([k,v])=>`<span class="k">${k}</span><span>${v}</span>`).join('');
   $('#wdSt').innerHTML=[['Estado',c.watchdog_active?`<span class="ok">Activo (${esc(c.watchdog_runtime)})</span>`:c.watchdog_conf?'<span class="warn">Configurado, pendiente de aplicar</span>':'<span class="warn">Desactivado</span>'],
@@ -1607,11 +1613,14 @@ function careRender(){const c=ST.care;if(!c)return;const y=(b,t,f,cl)=>`<span cl
     .map(([k,v])=>`<span class="k">${k}</span><span>${v}</span>`).join('')+(c.busy?`<span class="k">En marcha</span><span>${esc(c.busy)}…</span>`:'')+(c.msg?`<span class="k">Último</span><span class="hint">${esc(c.msg)}</span>`:'');
   $('#sdJd').hidden=c.journald_limits;$('#sdL2r').hidden=c.log2ram_installed;
   $('#wdOn').hidden=c.watchdog_active||c.watchdog_conf;$('#wdOff').hidden=!(c.watchdog_active||c.watchdog_conf);
-  $$('#sdJd,#sdL2r,#wdOn,#wdOff').forEach(b=>b.disabled=!!c.busy)}
+  $('#carOn').hidden=!!c.car_mode;$('#carOff').hidden=!c.car_mode;
+  $$('#sdJd,#sdL2r,#wdOn,#wdOff,#carOn,#carOff').forEach(b=>b.disabled=!!c.busy)}
 const careAct=async a=>{if(await post('api/care/'+a,{}))setTimeout(fetchState,3000)};
 $('#sdJd').onclick=()=>careAct('journald');
 $('#sdL2r').onclick=()=>{if(confirmBox('Se descargará e instalará log2ram. Después hay que reiniciar la Raspberry. ¿Seguir?'))careAct('log2ram')};
 $('#wdOn').onclick=()=>careAct('watchdog_on');
+$('#carOn').onclick=()=>{if(confirmBox('¿Activar el modo coche? Los logs del sistema se perderán al apagar y el historial se copiará a la SD cada 15 minutos.'))careAct('car_on')};
+$('#carOff').onclick=()=>careAct('car_off');
 $('#wdOff').onclick=()=>{if(confirmBox('¿Desactivar el watchdog?'))careAct('watchdog_off')};
 function sys(){const s=ST.system||{};hlRender();careRender();
   if(ST.setup&&!ST.setup.done)wzOpen();

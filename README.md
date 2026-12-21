@@ -133,6 +133,7 @@ En **Sistema** (y automático con el instalador):
 - **Watchdog**: el watchdog hardware del chip reinicia la Pi si el sistema se cuelga 15 s (`/etc/systemd/system.conf.d/eastation-watchdog.conf`).
 - EA Station también escribe menos: la lista de DMR ID se descarga a `/tmp` y solo se reescribe si ha cambiado; el Last Heard usa SQLite en modo WAL.
 - Desde la terminal: `sudo python3 /opt/eastation/daemon/eastation.py --setup-sistema` (añade `--sin-log2ram` para omitirlo).
+- **Modo coche** (apagado de inicio): para un hotspot que se queda sin corriente de golpe al quitar el contacto. Los logs del sistema van solo a la RAM (`/etc/systemd/journald.conf.d/eastation-coche.conf`, `Storage=volatile`) y el Last Heard trabaja en RAM (`/run/eastation`) y se copia a la SD cada 15 min, al desactivarlo y al apagar, de golpe (fichero temporal + `rename`), así la copia de la SD nunca queda a medias. En un corte se pierden como mucho los últimos minutos del historial.
 
 ### Enviar SDS, permitir y bloquear terminales
 - **Registro → Enviar SDS**: texto (hasta 200 caracteres) a un terminal (ISSI) o a un TG, enviado por la BTS desde el ISSI 9999 a través del WebSocket del motor. También desde la ficha de un terminal.
@@ -150,6 +151,11 @@ En **Servicios → Órdenes por SDS** (apagado de inicio): un walkie autorizado 
 - `PERFIL 2` o `PERFIL nombre` → cambia de perfil; contesta «Cambiando a…» y, cuando el Brew y el walkie vuelven, «Conectado a…».
 - `ESTADO` → versión, perfil, Brew, temperatura, IP y terminales conectados. `AYUDA` → lista de órdenes. También en inglés (PROFILES, PROFILE, STATUS, HELP).
 - Las órdenes de ISSI no autorizados se ignoran y quedan como aviso en el registro.
+
+### Apagar la Raspberry desde el walkie
+En **Modo y DMR → Cambiar de modo desde el walkie**, casilla **Permitir apagar la Raspberry desde el walkie** (apagada de inicio). Apagado limpio, sin riesgo para la SD; para volver a encenderla hay que quitar y poner la alimentación (en el coche, al dar el contacto). Solo obedece a los walkies autorizados de esa tarjeta, aunque el cambio de modo esté desactivado:
+- TETRA: SDS `APAGAR` (o `SHUTDOWN`) al ISSI 9999.
+- DMR: llamada privada al número base + 3 (por defecto **9973**). NXDN: grupo base + 3. YSF: DG-ID de TX **93**.
 
 ### Idiomas
 El panel está en **español, inglés, portugués y alemán**. Se elige arriba a la derecha (se guarda en el navegador; la primera vez usa el idioma del navegador). Las traducciones están en `web/i18n.js`: el texto original del panel es español y se traduce al vuelo; lo que no esté en el diccionario se queda en español.
@@ -217,7 +223,7 @@ python3 daemon/eastation.py --demo --port 8080 --web web --etc /tmp/ea
 | `/var/lib/eastation/radioid.sqlite` | base de datos DMR ID descargada |
 
 ## API
-`GET /api/state`, `/api/events` (SSE), `/api/log`, `/api/engine-config` (con autenticación). Con autenticación Basic: `POST /api/config`, `/api/profiles/{save|activate|delete}`, `/api/service/{start|stop|restart}`, `/api/password`, `/api/reboot`, `/api/radioid` (`{enabled, url, refresh_hours, update}`), `/api/update/{check|install|rollback|settings}`; `/api/lastheard/{settings|clear}`, `/api/health/settings`, `/api/care/{journald|log2ram|watchdog_on|watchdog_off}`, `/api/terminals/forget`, `/api/terminals/access`, `/api/sds`, `/api/wifi/{connect|forget|radio}`, `GET /api/wifi` (con autenticación), `GET /api/terminal?issi=&hours=`, `GET /api/backup`, `POST /api/restore`; sin autenticación: `GET /api/update`, `GET /api/lastheard?limit=&unique=&tg=&source=&q=`, `GET /api/stats?period=hoy|7d|30d|todo`.
+`GET /api/state`, `/api/events` (SSE), `/api/log`, `/api/engine-config` (con autenticación). Con autenticación Basic: `POST /api/config`, `/api/profiles/{save|activate|delete}`, `/api/service/{start|stop|restart}`, `/api/password`, `/api/reboot`, `/api/radioid` (`{enabled, url, refresh_hours, update}`), `/api/update/{check|install|rollback|settings}`; `/api/lastheard/{settings|clear}`, `/api/health/settings`, `/api/care/{journald|log2ram|watchdog_on|watchdog_off|car_on|car_off}`, `/api/terminals/forget`, `/api/terminals/access`, `/api/sds`, `/api/wifi/{connect|forget|radio}`, `GET /api/wifi` (con autenticación), `GET /api/terminal?issi=&hours=`, `GET /api/backup`, `POST /api/restore`; sin autenticación: `GET /api/update`, `GET /api/lastheard?limit=&unique=&tg=&source=&q=`, `GET /api/stats?period=hoy|7d|30d|todo`.
 
 ## Licencias
 EA Station. Bost FlowStation / FlowStation / tetra-bluestation: Apache 2.0; respeta sus avisos de licencia si distribuyes la imagen. Banderas de flag-icons (MIT, `web/flags/LICENSE-flag-icons.txt`). Los nombres de las claves de configuración siguen el `example_config/config.toml` de Bost FlowStation.
