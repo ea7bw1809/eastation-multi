@@ -614,6 +614,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
           <span class="hint">Usa otra red a la vez que BrandMeister (TGIF, FreeDMR, DMR+…). En el walkie, marca el prefijo delante del TG: con prefijo 8, el TG 8000091 va al TG 91 de esa red. El resto de TG sigue yendo a BrandMeister.</span>
           <div class="form" style="margin-top:8px;padding:8px;border:1px solid var(--line,#1d2a4a);border-radius:8px">
             <label class="sw" style="grid-column:1/-1"><input type="checkbox" id="n2On0"><span>Red adicional 1</span></label>
+            <label style="grid-column:1/-1">Elegir de la lista<select id="n2Ls0" class="n2ls" data-k="0"><option value="">— Escribirlo a mano —</option></select></label>
             <label>Nombre<input id="n2Nm0" placeholder="TGIF"></label>
             <label>Servidor (máster)<input id="n2Hs0" placeholder="tgif.network"></label>
             <label>Puerto<input id="n2Pt0" type="number" placeholder="62031"></label>
@@ -622,6 +623,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
           </div>
           <div class="form" style="margin-top:8px;padding:8px;border:1px solid var(--line,#1d2a4a);border-radius:8px">
             <label class="sw" style="grid-column:1/-1"><input type="checkbox" id="n2On1"><span>Red adicional 2</span></label>
+            <label style="grid-column:1/-1">Elegir de la lista<select id="n2Ls1" class="n2ls" data-k="1"><option value="">— Escribirlo a mano —</option></select></label>
             <label>Nombre<input id="n2Nm1" placeholder="TGIF"></label>
             <label>Servidor (máster)<input id="n2Hs1" placeholder="tgif.network"></label>
             <label>Puerto<input id="n2Pt1" type="number" placeholder="62031"></label>
@@ -1265,6 +1267,7 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dCs').value=d.callsign||'';$('#dCs').placeholder=c.station.callsign||'';$('#dId').value=d.dmr_id||'';$('#dSuf').value=d.suffix||'';$('#dCc').value=d.colour_code??1;
   $('#dTx').value=mhz(d.tx_freq_hz);$('#dRx').value=mhz(d.rx_freq_hz);$('#dDup').checked=!!d.duplex;$('#dS1').checked=d.slot1!==false;$('#dS2').checked=d.slot2!==false;
   const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';$('#dNk').value=n.bm_api_key||'';bmLoad();bmStatic();
+  n2List();
   [0,1].forEach(k=>{const x=(d.networks2||[])[k]||{};$('#n2On'+k).checked=!!x.enabled;$('#n2Nm'+k).value=x.name||'';$('#n2Hs'+k).value=x.host||'';$('#n2Pt'+k).value=x.port||62031;$('#n2Pw'+k).value=x.password||'';$('#n2Px'+k).value=String(x.prefix||(k?9:8));});
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;$('#dTa').checked=d.talker_alias!==false;$('#dTaf').value=d.ta_format||'7bit';$('#dTah').checked=!!d.ta_only_hotspot;
@@ -1297,6 +1300,19 @@ function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='bo
   $('#dBand').innerHTML=`TX DMR permitido: ${mhz(dl-252000)}–${mhz(dl+252000)} MHz (sin pisar ${mhz(dl)}) ${ok(tx,dl)?'✓':'<b style="color:var(--bad)">✗</b>'}<br>RX DMR permitido: ${mhz(ul-252000)}–${mhz(ul+252000)} MHz (sin pisar ${mhz(ul)}) ${ok(rx,ul)?'✓':'<b style="color:var(--bad)">✗</b>'}`}
 $$('#mdModes .mode').forEach(m=>m.onclick=()=>{if(m.classList.contains('off'))return;MDsel=m.dataset.mode;mdRender()});
 ['#dTx','#dRx','#dDup','#cfDMRTx','#cfDMRRx','#cfYSFTx','#cfYSFRx','#cfNXDNTx','#cfNXDNRx'].forEach(id=>$(id).addEventListener('input',mdBand));['#mDmr','#mYsf','#mNxdn'].forEach(id=>$(id).addEventListener('change',mdBand));$('#dDup').addEventListener('change',mdBand);
+let N2S=null;
+async function n2List(){
+  if(!N2S){try{N2S=(await(await fetch('api/dmr/servers')).json()).servers||[]}catch(e){N2S=[]}}
+  $$('.n2ls').forEach(sel=>{const k=sel.dataset.k;if(sel.options.length>1)return;
+    const g={};N2S.forEach((r,i)=>{(g[r.group]=g[r.group]||[]).push([r,i])});
+    Object.keys(g).forEach(n=>{const og=document.createElement('optgroup');og.label=n;
+      g[n].forEach(([r,i])=>{const o=document.createElement('option');o.value=i;o.textContent=r.name.replace(/_/g,' ')+' · '+r.host;og.appendChild(o)});sel.appendChild(og)});
+    const cur=$('#n2Hs'+k).value;const i=N2S.findIndex(r=>r.host===cur&&String(r.port)===String($('#n2Pt'+k).value));if(i>=0)sel.value=i;
+    sel.onchange=()=>{const r=N2S[+sel.value];if(sel.value===''||!r)return;
+      $('#n2Nm'+k).value=r.name.replace(/_/g,' ').slice(0,20);$('#n2Hs'+k).value=r.host;$('#n2Pt'+k).value=r.port;
+      if(r.group==='TGIF'){$('#n2Pw'+k).value='';toast('TGIF: pon la contraseña de hotspot de tu cuenta TGIF')}else $('#n2Pw'+k).value=r.password||'';
+      $('#n2On'+k).checked=true}});
+}
 function rmCodes(){const b=parseInt($('#rmBase').value,10)||9970,bad=[4000,5000,9990,9999].filter(x=>x>=b&&x<=b+3);
   [0,1,2,3].forEach(i=>$$('.rmc'+i).forEach(e=>e.textContent=b+i));$('#rmBase').style.borderColor=bad.length?'var(--bad)':''}
 $('#rmBase').addEventListener('input',rmCodes);

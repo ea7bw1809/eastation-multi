@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# Actualiza las listas de reflectores YSF/FCS y NXDN (lo lanza un temporizador cada día).
+# Actualiza las listas de reflectores YSF/FCS y NXDN y la de servidores DMR (lo lanza un temporizador cada día).
 # 1) Fuente oficial de G4KLX (hostfiles.refcheck.radio, en JSON), con la misma identificación que sus scripts.
 # 2) Si no responde, las listas que publica Pi-Star (pistar.uk, sacadas de DVRef), convertidas al formato del gateway.
 import json, os, re, sys, urllib.request
@@ -80,8 +80,19 @@ def nxdn():
     return msg
 
 
+def dmr():
+    # servidores DMR (TGIF, FreeDMR, DMR+, XLX…) para elegir en «Redes DMR adicionales»:
+    # nombre<TAB>id<TAB>servidor<TAB>contraseña<TAB>puerto, el formato de Pi-Star
+    txt = get(PISTAR + "DMR_Hosts.txt", "EA Station Multi").decode("utf-8", "replace")
+    rows = [l for l in txt.splitlines() if l.strip() and not l.startswith("#") and len(l.split()) >= 5]
+    if not rows:
+        raise RuntimeError("DMR: lista vacía")
+    save("DMR_Hosts.txt", ("\n".join(rows) + "\n").encode())
+    return f"DMR: {len(rows)} servidores"
+
+
 ok = True
-for fn in (ysf, nxdn):
+for fn in (ysf, nxdn, dmr):
     try:
         print(fn())
     except Exception as e:

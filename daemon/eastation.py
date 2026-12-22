@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.8.3"
+VERSION = "0.8.4"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1905,7 +1905,7 @@ def bm_masters(demo=False):
         return old or []
 
 HOSTS_SCRIPT = "/opt/eastation/dmr/update-hosts.sh"
-HOSTS_SCRIPT_TXT = '#!/usr/bin/python3\n# Actualiza las listas de reflectores YSF/FCS y NXDN (lo lanza un temporizador cada día).\n# 1) Fuente oficial de G4KLX (hostfiles.refcheck.radio, en JSON), con la misma identificación que sus scripts.\n# 2) Si no responde, las listas que publica Pi-Star (pistar.uk, sacadas de DVRef), convertidas al formato del gateway.\nimport json, os, re, sys, urllib.request\n\nD = "/opt/eastation/dmr"\nOFICIAL = "https://hostfiles.refcheck.radio/"\nPISTAR = "https://www.pistar.uk/downloads/"\n\n\ndef get(url, agent):\n    req = urllib.request.Request(url, headers={"User-Agent": agent})\n    with urllib.request.urlopen(req, timeout=30) as r:\n        return r.read()\n\n\ndef save(name, data):\n    tmp = os.path.join(D, name + ".tmp")\n    with open(tmp, "wb") as f:\n        f.write(data)\n    os.replace(tmp, os.path.join(D, name))\n\n\ndef ysf():\n    err = "lista vacía"\n    try:\n        data = get(OFICIAL + "YSFHosts.json", "YSFGateway - G4KLX")\n        if json.loads(data).get("reflectors"):\n            save("YSFHosts.json", data)\n            return "YSF: lista oficial"\n    except Exception as e:\n        err = str(e)\n    # Pi-Star: designator;name;description;host;port;usuarios;\n    txt = get(PISTAR + "YSF_Hosts.txt", "EA Station Multi").decode("utf-8", "replace")\n    refl = []\n    for line in txt.splitlines():\n        if not line.strip() or line.startswith("#"):\n            continue\n        p = line.split(";")\n        if len(p) < 5 or not p[0].strip().isdigit() or not p[4].strip().isdigit():\n            continue\n        name = p[1].strip()\n        country, _, short = name.partition("-")\n        if not short:\n            country, short = "", name\n        refl.append({"designator": p[0].strip(), "country": country, "name": short, "use_xx_prefix": not country,\n                     "user_count": re.sub(r"\\D", "", p[5]) if len(p) > 5 and p[5].strip() else "0",\n                     "description": p[2].strip() or None, "port": int(p[4]),\n                     "ipv4": p[3].strip() or None, "ipv6": None})\n    if not refl:\n        raise RuntimeError("YSF: sin lista (" + err + ")")\n    save("YSFHosts.json", json.dumps({"reflectors": refl}).encode())\n    return f"YSF: {len(refl)} reflectores de Pi-Star (la oficial falló: {err})"\n\n\ndef nxdn():\n    # lo propio del usuario siempre va en NXDNHosts-extra.txt (HostsFile2 del gateway)\n    local = ""\n    try:\n        with open(os.path.join(D, "NXDNHosts-local.txt"), encoding="utf-8") as f:\n            local = f.read()\n    except OSError:\n        pass\n    msg = "NXDN: lista oficial"\n    extra = ""\n    try:\n        data = get(OFICIAL + "NXDNHosts.json", "NXDNGateway - G4KLX")\n        json.loads(data)\n        save("NXDNHosts.json", data)\n    except Exception as e:\n        # Pi-Star: designator<TAB>host<TAB>port, el mismo formato que el fichero de texto del gateway\n        txt = get(PISTAR + "NXDN_Hosts.txt", "EA Station Multi").decode("utf-8", "replace")\n        rows = [l for l in txt.splitlines() if l.strip() and not l.startswith("#") and len(l.split()) >= 3]\n        if not rows:\n            raise RuntimeError("NXDN: sin lista (" + str(e) + ")")\n        extra = "\\n".join(rows) + "\\n"\n        msg = f"NXDN: {len(rows)} reflectores de Pi-Star (la oficial falló: {e})"\n    save("NXDNHosts-extra.txt", (local.rstrip("\\n") + "\\n" if local.strip() else "").encode() + extra.encode())\n    return msg\n\n\nok = True\nfor fn in (ysf, nxdn):\n    try:\n        print(fn())\n    except Exception as e:\n        ok = False\n        print("ERROR", e)\nfor f in os.listdir(D):\n    if f.endswith(".tmp"):\n        os.remove(os.path.join(D, f))\nsys.exit(0 if ok else 1)\n'
+HOSTS_SCRIPT_TXT = '#!/usr/bin/python3\n# Actualiza las listas de reflectores YSF/FCS y NXDN y la de servidores DMR (lo lanza un temporizador cada día).\n# 1) Fuente oficial de G4KLX (hostfiles.refcheck.radio, en JSON), con la misma identificación que sus scripts.\n# 2) Si no responde, las listas que publica Pi-Star (pistar.uk, sacadas de DVRef), convertidas al formato del gateway.\nimport json, os, re, sys, urllib.request\n\nD = "/opt/eastation/dmr"\nOFICIAL = "https://hostfiles.refcheck.radio/"\nPISTAR = "https://www.pistar.uk/downloads/"\n\n\ndef get(url, agent):\n    req = urllib.request.Request(url, headers={"User-Agent": agent})\n    with urllib.request.urlopen(req, timeout=30) as r:\n        return r.read()\n\n\ndef save(name, data):\n    tmp = os.path.join(D, name + ".tmp")\n    with open(tmp, "wb") as f:\n        f.write(data)\n    os.replace(tmp, os.path.join(D, name))\n\n\ndef ysf():\n    err = "lista vacía"\n    try:\n        data = get(OFICIAL + "YSFHosts.json", "YSFGateway - G4KLX")\n        if json.loads(data).get("reflectors"):\n            save("YSFHosts.json", data)\n            return "YSF: lista oficial"\n    except Exception as e:\n        err = str(e)\n    # Pi-Star: designator;name;description;host;port;usuarios;\n    txt = get(PISTAR + "YSF_Hosts.txt", "EA Station Multi").decode("utf-8", "replace")\n    refl = []\n    for line in txt.splitlines():\n        if not line.strip() or line.startswith("#"):\n            continue\n        p = line.split(";")\n        if len(p) < 5 or not p[0].strip().isdigit() or not p[4].strip().isdigit():\n            continue\n        name = p[1].strip()\n        country, _, short = name.partition("-")\n        if not short:\n            country, short = "", name\n        refl.append({"designator": p[0].strip(), "country": country, "name": short, "use_xx_prefix": not country,\n                     "user_count": re.sub(r"\\D", "", p[5]) if len(p) > 5 and p[5].strip() else "0",\n                     "description": p[2].strip() or None, "port": int(p[4]),\n                     "ipv4": p[3].strip() or None, "ipv6": None})\n    if not refl:\n        raise RuntimeError("YSF: sin lista (" + err + ")")\n    save("YSFHosts.json", json.dumps({"reflectors": refl}).encode())\n    return f"YSF: {len(refl)} reflectores de Pi-Star (la oficial falló: {err})"\n\n\ndef nxdn():\n    # lo propio del usuario siempre va en NXDNHosts-extra.txt (HostsFile2 del gateway)\n    local = ""\n    try:\n        with open(os.path.join(D, "NXDNHosts-local.txt"), encoding="utf-8") as f:\n            local = f.read()\n    except OSError:\n        pass\n    msg = "NXDN: lista oficial"\n    extra = ""\n    try:\n        data = get(OFICIAL + "NXDNHosts.json", "NXDNGateway - G4KLX")\n        json.loads(data)\n        save("NXDNHosts.json", data)\n    except Exception as e:\n        # Pi-Star: designator<TAB>host<TAB>port, el mismo formato que el fichero de texto del gateway\n        txt = get(PISTAR + "NXDN_Hosts.txt", "EA Station Multi").decode("utf-8", "replace")\n        rows = [l for l in txt.splitlines() if l.strip() and not l.startswith("#") and len(l.split()) >= 3]\n        if not rows:\n            raise RuntimeError("NXDN: sin lista (" + str(e) + ")")\n        extra = "\\n".join(rows) + "\\n"\n        msg = f"NXDN: {len(rows)} reflectores de Pi-Star (la oficial falló: {e})"\n    save("NXDNHosts-extra.txt", (local.rstrip("\\n") + "\\n" if local.strip() else "").encode() + extra.encode())\n    return msg\n\n\ndef dmr():\n    # servidores DMR (TGIF, FreeDMR, DMR+, XLX…) para elegir en «Redes DMR adicionales»:\n    # nombre<TAB>id<TAB>servidor<TAB>contraseña<TAB>puerto, el formato de Pi-Star\n    txt = get(PISTAR + "DMR_Hosts.txt", "EA Station Multi").decode("utf-8", "replace")\n    rows = [l for l in txt.splitlines() if l.strip() and not l.startswith("#") and len(l.split()) >= 5]\n    if not rows:\n        raise RuntimeError("DMR: lista vacía")\n    save("DMR_Hosts.txt", ("\\n".join(rows) + "\\n").encode())\n    return f"DMR: {len(rows)} servidores"\n\n\nok = True\nfor fn in (ysf, nxdn, dmr):\n    try:\n        print(fn())\n    except Exception as e:\n        ok = False\n        print("ERROR", e)\nfor f in os.listdir(D):\n    if f.endswith(".tmp"):\n        os.remove(os.path.join(D, f))\nsys.exit(0 if ok else 1)\n'
 
 def ensure_hosts_script():
     """Las listas YSF/NXDN no se descargaban (404 o servidor caído): el script nuevo (tools/update-hosts.py)
@@ -1919,7 +1919,7 @@ def ensure_hosts_script():
         with open(HOSTS_SCRIPT + ".tmp", "w") as f: f.write(HOSTS_SCRIPT_TXT)
         os.chmod(HOSTS_SCRIPT + ".tmp", 0o755); os.replace(HOSTS_SCRIPT + ".tmp", HOSTS_SCRIPT)
     d = os.path.dirname(HOSTS_SCRIPT)
-    if all(os.path.exists(os.path.join(d, f)) for f in ("YSFHosts.json", "NXDNHosts-extra.txt")): return
+    if all(os.path.exists(os.path.join(d, f)) for f in ("YSFHosts.json", "NXDNHosts-extra.txt", "DMR_Hosts.txt")): return
     def run():
         try: subprocess.run([HOSTS_SCRIPT], capture_output=True, timeout=180)
         except Exception: return
@@ -1983,6 +1983,31 @@ def nxdn_reflectors(demo=False):
                     out.setdefault(int(pp[0]), pp[1][:40])
     except OSError: pass
     return [{"tg": k, "desc": v} for k, v in sorted(out.items())]
+
+DMR_HOSTS_BUILTIN = [("TGIF_Network", "tgif.network", "passw0rd", 62031)]
+
+def dmr_servers(demo=False):
+    """Servidores DMR para «Redes DMR adicionales» (lista DMR_Hosts.txt de Pi-Star, se descarga cada día).
+    Se quitan los de BrandMeister (ya es la red principal) y el DMRGateway local."""
+    rows = []
+    try:
+        if demo: raise OSError
+        with open(os.path.join(os.path.dirname(YSF_HOSTS), "DMR_Hosts.txt"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                pp = line.split()
+                if line.startswith("#") or len(pp) < 5 or not pp[4].isdigit(): continue
+                rows.append((pp[0], pp[2], pp[3], int(pp[4])))
+    except OSError: pass
+    if not rows: rows = list(DMR_HOSTS_BUILTIN)
+    out, seen = [], set()
+    for name, host, pw, port in rows:
+        if name.startswith("BM_") or name == "DMRGateway" or (host, port) in seen: continue
+        seen.add((host, port))
+        grp = "ADN Systems" if name.startswith("FD_ADN") else {"FD": "FreeDMR"}.get(name.split("_")[0], name.split("_")[0])
+        out.append({"name": name, "group": grp, "host": host, "port": port,
+                    "password": "" if pw.lower() == "none" else pw})
+    out.sort(key=lambda r: (r["group"] != "TGIF", r["group"].lower(), r["name"].lower()))
+    return out
 
 def ysf_startup_name(v):
     """Startup de YSFGateway: si se escribió el número del reflector (p. ej. 32027), pasarlo a su nombre."""
@@ -3768,6 +3793,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, rf_channels(self.cfg.data, self.demo))
         if p == "/api/dmr/nxdn-reflectors":
             return self._send(200, {"reflectors": nxdn_reflectors(self.demo)})
+        if p == "/api/dmr/servers":
+            return self._send(200, {"servers": dmr_servers(self.demo)})
         if p == "/api/dmr/ysf-reflectors":
             return self._send(200, {"reflectors": ysf_reflectors(self.demo)})
         if p == "/api/dmr/bm-static":
