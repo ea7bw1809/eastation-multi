@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.8.2"
+VERSION = "0.8.3"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2227,6 +2227,10 @@ def _norm(t):
     import unicodedata
     return "".join(c for c in unicodedata.normalize("NFD", str(t).lower()) if unicodedata.category(c) != "Mn").strip()
 
+def _cmdnorm(t):
+    """Texto de una orden por SDS: minúsculas, sin acentos y solo letras y números."""
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", _norm(t)).split())
+
 def _host_ip():
     import socket
     try:
@@ -2318,7 +2322,12 @@ class SdsCommands:
                 f"{'conectado' if S.brew else 'desconectado'} · {temp} · IP {_host_ip()} · {online} terminales")
 
     def handle(self, issi, text):
-        words = _norm(text).split(); cmd = words[0] if words else ""
+        # el texto escrito a mano en algunas radios llega con caracteres de control, puntos o comillas:
+        # nos quedamos solo con letras y números
+        words = _cmdnorm(text).split(); cmd = words[0] if words else ""
+        if not cmd or cmd not in ("modo", "mode", "apagar", "shutdown", "poweroff", "perfiles", "perfil", "estado",
+                                  "ayuda", "profiles", "profile", "status", "help"):
+            print(f"SDS al 9999 de {issi} sin orden reconocida: {text!r}")
         if cmd in ("modo", "mode") and len(words) >= 2:
             tgt = {"tetra": "tetra", "mmdvm": "mmdvm", "dmr": "mmdvm", "ysf": "mmdvm", "nxdn": "mmdvm", "multi": "multi", "todo": "multi", "all": "multi"}.get(words[1])
             if not tgt: return self.reply(issi, "Modos: MODO TETRA · MODO MMDVM · MODO MULTI")
@@ -2347,7 +2356,7 @@ class SdsCommands:
             return self.reply(issi, "Ordenes: PERFILES · PERFIL n · ESTADO")
         arg = " ".join(words[1:]); profs = self.cfg.data.get("profiles", [])
         prof = profs[int(arg) - 1] if arg.isdigit() and 1 <= int(arg) <= len(profs) else \
-            next((p for p in profs if _norm(p["name"]) == arg), None) or next((p for p in profs if arg in _norm(p["name"])), None)
+            next((p for p in profs if _cmdnorm(p["name"]) == arg), None) or next((p for p in profs if arg in _cmdnorm(p["name"])), None)
         if not prof: return self.reply(issi, f"No existe el perfil {arg}. " + self.profiles_text())
         if prof["id"] == self.cfg.data.get("active_profile"): return self.reply(issi, f"Ya estas en {prof['name']}")
         self.reply(issi, f"Cambiando a {prof['name']}...")
@@ -3334,6 +3343,8 @@ class EngineLink:
                         if str(m.get("source_issi")) in S.emerg: S.live({"kind": "emerg"})
                 return
             S.sds(m.get("source_issi"), m.get("dest_issi"), m.get("text") or "")
+            if m.get("direction") == "rx" and str(m.get("dest_issi")) == "9999" and not (m.get("text") or "").strip():
+                print("SDS al 9999 sin texto (el motor no lo ha descodificado):", json.dumps(m, ensure_ascii=False)[:600])
             if (m.get("direction") == "rx" and str(m.get("dest_issi")) == "9999" and not m.get("is_group")
                     and (m.get("text") or "").strip()):
                 threading.Thread(target=SDSCMD.handle, args=(str(m.get("source_issi")), m["text"]), daemon=True).start()
