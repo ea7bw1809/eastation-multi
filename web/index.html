@@ -620,6 +620,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
             <label>Puerto<input id="n2Pt0" type="number" placeholder="62031"></label>
             <label>Contraseña<input id="n2Pw0" type="password" autocomplete="new-password"></label>
             <label>Prefijo<select id="n2Px0"><option value="8">8</option><option value="9">9</option><option value="1">1</option></select></label>
+            <div class="btns" style="grid-column:1/-1;align-items:center"><button class="btn" type="button" data-n2ch="0">Ponerla en su propia frecuencia</button><span class="hint">Crea un canal DMR aparte con esta red: sin prefijo y con su propia conversación. Gasta un canal, como YSF o NXDN.</span></div>
           </div>
           <div class="form" style="margin-top:8px;padding:8px;border:1px solid var(--line,#1d2a4a);border-radius:8px">
             <label class="sw" style="grid-column:1/-1"><input type="checkbox" id="n2On1"><span>Red adicional 2</span></label>
@@ -629,6 +630,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
             <label>Puerto<input id="n2Pt1" type="number" placeholder="62031"></label>
             <label>Contraseña<input id="n2Pw1" type="password" autocomplete="new-password"></label>
             <label>Prefijo<select id="n2Px1"><option value="8">8</option><option value="9">9</option><option value="1">1</option></select></label>
+            <div class="btns" style="grid-column:1/-1;align-items:center"><button class="btn" type="button" data-n2ch="1">Ponerla en su propia frecuencia</button><span class="hint">Crea un canal DMR aparte con esta red: sin prefijo y con su propia conversación. Gasta un canal, como YSF o NXDN.</span></div>
           </div>
         </div>
       </div></div>
@@ -1300,7 +1302,20 @@ function mdBand(){const c=CFG||ST&&ST.config;if(!c)return;const both=MDsel==='bo
   $('#dBand').innerHTML=`TX DMR permitido: ${mhz(dl-252000)}–${mhz(dl+252000)} MHz (sin pisar ${mhz(dl)}) ${ok(tx,dl)?'✓':'<b style="color:var(--bad)">✗</b>'}<br>RX DMR permitido: ${mhz(ul-252000)}–${mhz(ul+252000)} MHz (sin pisar ${mhz(ul)}) ${ok(rx,ul)?'✓':'<b style="color:var(--bad)">✗</b>'}`}
 $$('#mdModes .mode').forEach(m=>m.onclick=()=>{if(m.classList.contains('off'))return;MDsel=m.dataset.mode;mdRender()});
 ['#dTx','#dRx','#dDup','#cfDMRTx','#cfDMRRx','#cfYSFTx','#cfYSFRx','#cfNXDNTx','#cfNXDNRx'].forEach(id=>$(id).addEventListener('input',mdBand));['#mDmr','#mYsf','#mNxdn'].forEach(id=>$(id).addEventListener('change',mdBand));$('#dDup').addEventListener('change',mdBand);
-let N2S=null;
+let N2S=null,N2PEND=null;
+function n2Channel(k){
+  const host=$('#n2Hs'+k).value.trim(),pw=$('#n2Pw'+k).value;
+  if(!host)return toast(TR('Primero pon el servidor de la red'));
+  if(MDlay!=='multi'){$('#mdLayout').scrollIntoView({behavior:'smooth',block:'center'});return toast(TR('Primero elige arriba «Cada modo en su frecuencia»'))}
+  if(chList().length>=chMax())return toast(TR('Esta Raspberry no admite más canales'));
+  CHMODE='dmr';chOpen(null);N2PEND=k;
+  $('#chHost').value=host;$('#chPort').value=$('#n2Pt'+k).value||62031;$('#chNm').value=$('#n2Nm'+k).value.trim();
+  $('#chPw').value=pw==='••••'?'':pw;
+  const used=[$('#dSuf').value||'00'].concat(EXTRA.filter(x=>x.mode==='dmr').map(x=>x.net.essid));
+  for(let e=1;e<100;e++){const s=String(e).padStart(2,'0');if(!used.includes(s)){$('#chEs').value=s;break}}
+  if(pw==='••••')toast(TR('Vuelve a escribir la contraseña de la red en el canal'));
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-n2ch]');if(b)n2Channel(+b.dataset.n2ch)});
 async function n2List(){
   if(!N2S){try{N2S=(await(await fetch('api/dmr/servers')).json()).servers||[]}catch(e){N2S=[]}}
   $$('.n2ls').forEach(sel=>{const k=sel.dataset.k;if(sel.options.length>1)return;
@@ -1372,7 +1387,7 @@ function chOpen(ref){CHED=null;$('#chErr').hidden=true;['#chHost','#chPw','#chNm
   $$('#chMode .mode').forEach(m=>m.classList.toggle('off',!!CHED&&m.dataset.cm!==CHMODE));
   chModeUI();$('#chModal').hidden=false}
 $('#chAdd').onclick=()=>chOpen(null);
-$('#chCancel').onclick=()=>{$('#chModal').hidden=true};
+$('#chCancel').onclick=()=>{$('#chModal').hidden=true;N2PEND=null};
 $('#chOk').onclick=()=>{const tx=parseFloat($('#chTx').value),rx=parseFloat($('#chRx').value),err=$('#chErr');err.hidden=true;
   const bad=m=>{err.textContent='⚠ '+m;err.hidden=false};
   if(!(tx>=400&&tx<=480&&rx>=400&&rx<=480))return bad(TR('Frecuencias entre 400 y 480 MHz'));
@@ -1388,7 +1403,9 @@ $('#chOk').onclick=()=>{const tx=parseFloat($('#chTx').value),rx=parseFloat($('#
       const used=[$('#dSuf').value||'00'].concat(EXTRA.filter((x,i)=>x.mode==='dmr'&&!(CHED&&i===CHED.idx)).map(x=>x.net.essid));if(used.includes(net.essid))return bad(TR('Ese ESSID ya lo usa otro canal DMR'))}
     const o={mode:k,tx_freq_hz:Math.round(tx*1e6),rx_freq_hz:Math.round(rx*1e6),net};
     if(CHED)EXTRA[CHED.idx]={...EXTRA[CHED.idx],...o};else{if(chList().length>=chMax())return bad(TR('Esta Raspberry no admite más canales'));EXTRA.push({...o,from:-1})}}
-  $('#chModal').hidden=true;mmSecs();toast(TR('Canal listo: pulsa «Guardar y aplicar»'))};
+  $('#chModal').hidden=true;mmSecs();
+  if(N2PEND!=null){$('#n2On'+N2PEND).checked=false;N2PEND=null;toast(TR('Canal creado con esa red (la red con prefijo queda desactivada): pulsa «Guardar y aplicar»'));return}
+  toast(TR('Canal listo: pulsa «Guardar y aplicar»'))};
 ['#dNn','#dNh','#yStart','#nStatic'].forEach(id=>$(id).addEventListener('input',()=>{if(MDlay==='multi')chRender()}));
 ['#cfDMRTx','#cfDMRRx','#cfYSFTx','#cfYSFRx','#cfNXDNTx','#cfNXDNRx'].forEach(id=>$(id).addEventListener('input',()=>{if(MDlay==='multi')chRender()}));
 $('#mdApply').onclick=async()=>{if(!MDsel)return;

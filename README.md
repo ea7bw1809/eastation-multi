@@ -53,7 +53,7 @@ Además de la Nextion, el panel ya puede atender pantallas táctiles con ESP32 (
 
 ### Redes DMR adicionales
 
-Además de BrandMeister, puedes conectar hasta dos redes DMR más a la vez (TGIF, FreeDMR, DMR+…), en DMR → Redes DMR adicionales. El servidor se puede elegir de una lista (la `DMR_Hosts.txt` de Pi-Star, que se descarga cada día junto a las de YSF y NXDN, sin los de BrandMeister) o escribir a mano; TGIF pide la contraseña de hotspot de tu cuenta. Cada una lleva un **prefijo** (8, 9 o 1): en el walkie marcas el prefijo delante del TG y DMRGateway lo manda a esa red sin el prefijo. Con prefijo 8, el TG 8000091 va al TG 91 de la red adicional y lo que llega de ella aparece en el walkie como TG 8000091. El resto de TG sigue yendo a BrandMeister. Solo se aplica al canal DMR principal.
+Además de BrandMeister, puedes conectar hasta dos redes DMR más a la vez (TGIF, FreeDMR, DMR+…), en DMR → Redes DMR adicionales. El servidor se puede elegir de una lista (la `DMR_Hosts.txt` de Pi-Star, que se descarga cada día junto a las de YSF y NXDN, sin los de BrandMeister) o escribir a mano; TGIF pide la contraseña de hotspot de tu cuenta. Con **Ponerla en su propia frecuencia** (en el modo «Cada modo en su frecuencia») la red pasa a un canal DMR aparte, con su frecuencia y sin prefijo; gasta un canal, igual que YSF o NXDN. Cada una lleva un **prefijo** (8, 9 o 1): en el walkie marcas el prefijo delante del TG y DMRGateway lo manda a esa red sin el prefijo. Con prefijo 8, el TG 8000091 va al TG 91 de la red adicional y lo que llega de ella aparece en el walkie como TG 8000091. El resto de TG sigue yendo a BrandMeister. Solo se aplica al canal DMR principal.
 
 ### Indicativo en el walkie (Talker Alias)
 
