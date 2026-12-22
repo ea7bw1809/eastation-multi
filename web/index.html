@@ -1313,6 +1313,7 @@ function n2Channel(k){
   $('#chPw').value=pw==='••••'?'':pw;
   const used=[$('#dSuf').value||'00'].concat(EXTRA.filter(x=>x.mode==='dmr').map(x=>x.net.essid));
   for(let e=1;e<100;e++){const s=String(e).padStart(2,'0');if(!used.includes(s)){$('#chEs').value=s;break}}
+  chMsFill();
   if(pw==='••••')toast(TR('Vuelve a escribir la contraseña de la red en el canal'));
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-n2ch]');if(b)n2Channel(+b.dataset.n2ch)});
@@ -1369,11 +1370,25 @@ function chModeUI(){$$('#chMode .mode').forEach(m=>m.classList.toggle('on',m.dat
   $('#chNetDmr').hidden=CHMODE!=='dmr';$('#chNetYsf').hidden=CHMODE!=='ysf';$('#chNetNx').hidden=CHMODE!=='nxdn';
   $('#chEs').parentElement.hidden=!!(base||first);
   $('#chBaseNote').textContent=base||first?TR('Es el primer canal de este modo: usa los ajustes de su sección (lo que pongas aquí se copia allí).'):'';
-  if(CHMODE==='dmr'){const ms=$('#chMs');ms.innerHTML=$('#dNm').innerHTML;ms.value=[...ms.options].some(o=>o.value===$('#chHost').value)?$('#chHost').value:($('#chHost').value?'*':'')}
+  if(CHMODE==='dmr')chMsFill();
   if(!CHED&&!$('#chEs').value){const used=new Set([$('#dSuf').value||'00'].concat(EXTRA.filter(x=>x.mode==='dmr').map(x=>x.net.essid)));
     for(let i=1;i<100;i++){const e=String(i).padStart(2,'0');if(!used.has(e)){$('#chEs').value=e;break}}}}
 $$('#chMode .mode').forEach(m=>m.onclick=()=>{if(CHED)return;CHMODE=m.dataset.cm;chModeUI()});
-$('#chMs').onchange=e=>{const v=e.target.value;if(v&&v!=='*'){$('#chHost').value=v;$('#chPort').value=62031;if(!$('#chNm').value.trim())$('#chNm').value='BrandMeister'}else if(v==='*')$('#chHost').focus()};
+// «Máster» del canal: BrandMeister y las demás redes (TGIF, FreeDMR, ADN, DMR+, XLX…) de la lista de servidores
+async function chMsFill(){const ms=$('#chMs');ms.innerHTML=$('#dNm').innerHTML;
+  [...ms.querySelectorAll('option')].forEach(o=>{if(o.value&&o.value!=='*')o.dataset.bm='1'});
+  const bmo=[...ms.options].filter(o=>o.dataset.bm);if(bmo.length){const og=document.createElement('optgroup');og.label='BrandMeister';bmo.forEach(o=>og.appendChild(o));
+    const star=[...ms.options].find(o=>o.value==='*');star?ms.insertBefore(og,star):ms.appendChild(og)}
+  if(!N2S){try{N2S=(await(await fetch('api/dmr/servers')).json()).servers||[]}catch(e){N2S=[]}}
+  const g={};N2S.forEach((r,i)=>{(g[r.group]=g[r.group]||[]).push([r,i])});
+  Object.keys(g).forEach(n=>{const og=document.createElement('optgroup');og.label=n;
+    g[n].forEach(([r,i])=>{const o=document.createElement('option');o.value='s:'+i;o.textContent=r.name.replace(/_/g,' ')+' · '+r.host;og.appendChild(o)});ms.appendChild(og)});
+  const h=$('#chHost').value,pt=String($('#chPort').value||62031),si=N2S.findIndex(r=>r.host===h&&String(r.port)===pt);
+  ms.value=si>=0?'s:'+si:[...ms.options].some(o=>o.value===h)?h:(h?'*':'')}
+$('#chMs').onchange=e=>{const v=e.target.value;
+  if(v.startsWith('s:')){const r=N2S[+v.slice(2)];if(!r)return;$('#chHost').value=r.host;$('#chPort').value=r.port;$('#chNm').value=r.name.replace(/_/g,' ').slice(0,20);
+    if(r.group==='TGIF'){$('#chPw').value='';toast(TR('TGIF: pon la contraseña de hotspot de tu cuenta TGIF'))}else $('#chPw').value=r.password||'';return}
+  if(v&&v!=='*'){$('#chHost').value=v;$('#chPort').value=62031;$('#chNm').value='BrandMeister'}else if(v==='*')$('#chHost').focus()};
 function chOpen(ref){CHED=null;$('#chErr').hidden=true;['#chHost','#chPw','#chNm','#chEs','#chYs','#chNs'].forEach(i=>$(i).value='');$('#chPort').value=62031;
   if(ref){const [t,v]=ref.split(':');
     if(t==='b'){CHED={base:true,mode:v};CHMODE=v;const M=CHM[v][0];$('#chTx').value=$('#cf'+M+'Tx').value;$('#chRx').value=$('#cf'+M+'Rx').value;
