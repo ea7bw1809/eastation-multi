@@ -621,6 +621,8 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
             <label>Servidor (máster)<input id="n2Hs0" placeholder="tgif.network"></label>
             <label>Puerto<input id="n2Pt0" type="number" placeholder="62031"></label>
             <label>Contraseña<input id="n2Pw0" type="password" autocomplete="new-password"></label>
+            <label>TG estáticos TS1<input id="n2T10" inputmode="numeric" placeholder="p. ej. 214, 2140"><span class="hint">Para ADN, FreeDMR y parecidas (BrandMeister no lo usa). Separa con comas</span></label>
+            <label>TG estáticos TS2<input id="n2T20" inputmode="numeric" placeholder="p. ej. 91"></label>
             <label>Prefijo<select id="n2Px0"><option value="8">8</option><option value="9">9</option><option value="1">1</option></select></label>
             <div class="btns" style="grid-column:1/-1;align-items:center"><button class="btn" type="button" data-n2ch="0">Ponerla en su propia frecuencia</button><span class="hint">Crea un canal DMR aparte con esta red: sin prefijo y con su propia conversación. Gasta un canal, como YSF o NXDN.</span></div>
           </div>
@@ -631,6 +633,8 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
             <label>Servidor (máster)<input id="n2Hs1" placeholder="tgif.network"></label>
             <label>Puerto<input id="n2Pt1" type="number" placeholder="62031"></label>
             <label>Contraseña<input id="n2Pw1" type="password" autocomplete="new-password"></label>
+            <label>TG estáticos TS1<input id="n2T11" inputmode="numeric" placeholder="p. ej. 214, 2140"><span class="hint">Para ADN, FreeDMR y parecidas (BrandMeister no lo usa). Separa con comas</span></label>
+            <label>TG estáticos TS2<input id="n2T21" inputmode="numeric" placeholder="p. ej. 91"></label>
             <label>Prefijo<select id="n2Px1"><option value="8">8</option><option value="9">9</option><option value="1">1</option></select></label>
             <div class="btns" style="grid-column:1/-1;align-items:center"><button class="btn" type="button" data-n2ch="1">Ponerla en su propia frecuencia</button><span class="hint">Crea un canal DMR aparte con esta red: sin prefijo y con su propia conversación. Gasta un canal, como YSF o NXDN.</span></div>
           </div>
@@ -684,6 +688,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
         <div class="form" id="chNetDmr" style="grid-template-columns:1fr 1fr">
           <label>Máster<select id="chMs"></select></label><label>Servidor<input id="chHost" placeholder="dirección del máster"></label>
           <label>Puerto<input id="chPort" type="number" value="62031"></label><label>Contraseña<input id="chPw" type="password" autocomplete="new-password"></label>
+          <label>TG estáticos TS1<input id="chT1" inputmode="numeric" placeholder="p. ej. 214, 2140"><span class="hint">Para ADN, FreeDMR y parecidas (BrandMeister no lo usa). Separa con comas</span></label><label>TG estáticos TS2<input id="chT2" inputmode="numeric" placeholder="p. ej. 91"></label>
           <label>Nombre de la red<input id="chNm" placeholder="BrandMeister, TGIF…"></label><label>ESSID<input id="chEs" inputmode="numeric" maxlength="2" placeholder="01-99"><span class="hint">Tu DMR ID + estas 2 cifras: la red lo ve como otro hotspot tuyo</span></label>
         </div>
         <div class="form" id="chNetYsf"><label>Sala al arrancar<input id="chYs" list="ysfList" autocomplete="off" placeholder="Escribe para buscar: ADER, EUROPE…"></label></div>
@@ -1274,7 +1279,7 @@ function mdFill(){const c=CFG||ST.config;if(!c||!c.dmr||mdFill._d)return;mdFill.
   $('#dTx').value=mhz(d.tx_freq_hz);$('#dRx').value=mhz(d.rx_freq_hz);$('#dDup').checked=!!d.duplex;$('#dS1').checked=d.slot1!==false;$('#dS2').checked=d.slot2!==false;
   const n=d.network||{};$('#dNn').value=n.name||'';$('#dNh').value=n.host||'';$('#dNp').value=n.port||62031;$('#dNw').value=n.password||'';$('#dNk').value=n.bm_api_key||'';bmLoad();bmStatic();
   n2List();
-  [0,1].forEach(k=>{const x=(d.networks2||[])[k]||{};$('#n2On'+k).checked=!!x.enabled;$('#n2Nm'+k).value=x.name||'';$('#n2Hs'+k).value=x.host||'';$('#n2Pt'+k).value=x.port||62031;$('#n2Pw'+k).value=x.password||'';$('#n2Px'+k).value=String(x.prefix||(k?9:8));});
+  [0,1].forEach(k=>{const x=(d.networks2||[])[k]||{};$('#n2On'+k).checked=!!x.enabled;$('#n2Nm'+k).value=x.name||'';$('#n2Hs'+k).value=x.host||'';$('#n2Pt'+k).value=x.port||62031;$('#n2Pw'+k).value=x.password||'';$('#n2Px'+k).value=String(x.prefix||(k?9:8));$('#n2T1'+k).value=x.ts1||'';$('#n2T2'+k).value=x.ts2||'';});
   $('#dRg').value=d.rx_gain??50;$('#dTg').value=d.tx_gain??30;$('#dRl').value=d.rx_level??50;$('#dTl').value=d.tx_level??50;$('#dLv').value=d.level??0.3;$('#dTlv').value=d.tetra_level??0.8;
   $('#dCd').value=d.control_delay??-1;$('#dLead').value=d.hub_lead_blocks??4;$('#dTi').checked=d.tx_invert!==false;$('#dRi').checked=!!d.rx_invert;$('#dCw').checked=!!d.cw_id;$('#dTa').checked=d.talker_alias!==false;$('#dTaf').value=d.ta_format||'7bit';$('#dTah').checked=!!d.ta_only_hotspot;
   const mm=d.modes||{dmr:true};$('#mDmr').checked=mm.dmr!==false;$('#mYsf').checked=!!mm.ysf;$('#mNxdn').checked=!!mm.nxdn;
@@ -1314,7 +1319,7 @@ function n2Channel(k){
   if(chList().length>=chMax())return toast(TR('Esta Raspberry no admite más canales'));
   CHMODE='dmr';chOpen(null);N2PEND=k;
   $('#chHost').value=host;$('#chPort').value=$('#n2Pt'+k).value||62031;$('#chNm').value=$('#n2Nm'+k).value.trim();
-  $('#chPw').value=pw==='••••'?'':pw;
+  $('#chPw').value=pw==='••••'?'':pw;$('#chT1').value=$('#n2T1'+k).value;$('#chT2').value=$('#n2T2'+k).value;
   const used=[$('#dSuf').value||'00'].concat(EXTRA.filter(x=>x.mode==='dmr').map(x=>x.net.essid));
   for(let e=1;e<100;e++){const s=String(e).padStart(2,'0');if(!used.includes(s)){$('#chEs').value=s;break}}
   chMsFill();
@@ -1347,7 +1352,7 @@ function chList(){const L=[];
 const chMax=()=>{if(MD&&MD.max_channels)return MD.max_channels;const m=((MD&&MD.simultaneous)||{}).model||'';return /Pi (5|500)/.test(m)?6:/Pi 4/.test(m)?4:2};
 function chNet(c){if(c.base){if(c.mode==='dmr')return esc(($('#dNn').value||'DMR')+' · '+($('#dNh').value||'—'))+' <span class="hint">('+TR('ajustes de abajo')+')</span>';
     if(c.mode==='ysf')return esc($('#yStart').value||'—')+' <span class="hint">('+TR('ajustes de abajo')+')</span>';return esc($('#nStatic').value||'—')+' <span class="hint">('+TR('ajustes de abajo')+')</span>'}
-  const n=c.net||{};if(c.mode==='dmr')return esc((n.name||'DMR')+' · '+(n.host||'—')+' · ESSID '+(n.essid||'—'));if(c.mode==='ysf')return esc(n.startup||'—');return esc(n.static||'—')}
+  const n=c.net||{};if(c.mode==='dmr')return esc((n.name||'DMR')+' · '+(n.host||'—')+' · ESSID '+(n.essid||'—')+(n.ts1||n.ts2?' · TS1 '+(n.ts1||'—')+' / TS2 '+(n.ts2||'—'):''));if(c.mode==='ysf')return esc(n.startup||'—');return esc(n.static||'—')}
 function chRender(){const L=chList(),mx=chMax(),col={dmr:'#2be3b5',ysf:'#b48cff',nxdn:'#ffb547'};
   $('#chRows').innerHTML=L.map(c=>`<tr><td><b style="color:${col[c.mode]}">● ${esc(c.label)}</b></td><td>${isNaN(c.tx)?'—':mhz(c.tx)}</td><td>${isNaN(c.rx)?'—':mhz(c.rx)}</td><td>${chNet(c)}</td>
     <td><button class="btn" type="button" data-che="${c.base?'b:'+c.mode:'x:'+c.idx}" aria-label="Editar">✎</button> <button class="btn d" type="button" data-chd="${c.base?'b:'+c.mode:'x:'+c.idx}" aria-label="Quitar">✕</button></td></tr>`).join('')||`<tr><td colspan="5" class="hint">${TR('Sin canales: pulsa «Añadir canal»')}</td></tr>`;
@@ -1393,13 +1398,13 @@ $('#chMs').onchange=e=>{const v=e.target.value;
   if(v.startsWith('s:')){const r=N2S[+v.slice(2)];if(!r)return;$('#chHost').value=r.host;$('#chPort').value=r.port;$('#chNm').value=r.name.replace(/_/g,' ').slice(0,20);
     if(r.group==='TGIF'){$('#chPw').value='';toast(TR('TGIF: pon la contraseña de hotspot de tu cuenta TGIF'))}else $('#chPw').value=r.password||'';return}
   if(v&&v!=='*'){$('#chHost').value=v;$('#chPort').value=62031;$('#chNm').value='BrandMeister'}else if(v==='*')$('#chHost').focus()};
-function chOpen(ref){CHED=null;$('#chErr').hidden=true;['#chHost','#chPw','#chNm','#chEs','#chYs','#chNs'].forEach(i=>$(i).value='');$('#chPort').value=62031;
+function chOpen(ref){CHED=null;$('#chErr').hidden=true;['#chHost','#chPw','#chNm','#chEs','#chYs','#chNs','#chT1','#chT2'].forEach(i=>$(i).value='');$('#chPort').value=62031;
   if(ref){const [t,v]=ref.split(':');
     if(t==='b'){CHED={base:true,mode:v};CHMODE=v;const M=CHM[v][0];$('#chTx').value=$('#cf'+M+'Tx').value;$('#chRx').value=$('#cf'+M+'Rx').value;
       if(v==='dmr'){$('#chHost').value=$('#dNh').value;$('#chPort').value=$('#dNp').value||62031;$('#chPw').value=$('#dNw').value;$('#chNm').value=$('#dNn').value}
       if(v==='ysf')$('#chYs').value=$('#yStart').value;if(v==='nxdn')$('#chNs').value=$('#nStatic').value}
     else{const x=EXTRA[+v];CHED={idx:+v,mode:x.mode};CHMODE=x.mode;$('#chTx').value=mhz(x.tx_freq_hz);$('#chRx').value=mhz(x.rx_freq_hz);const n=x.net||{};
-      $('#chHost').value=n.host||'';$('#chPort').value=n.port||62031;$('#chPw').value=n.password||'';$('#chNm').value=n.name||'';$('#chEs').value=n.essid||'';$('#chYs').value=n.startup||'';$('#chNs').value=n.static||''}
+      $('#chHost').value=n.host||'';$('#chPort').value=n.port||62031;$('#chPw').value=n.password||'';$('#chNm').value=n.name||'';$('#chEs').value=n.essid||'';$('#chT1').value=n.ts1||'';$('#chT2').value=n.ts2||'';$('#chYs').value=n.startup||'';$('#chNs').value=n.static||''}
     $('#chMt').textContent=TR('Editar canal');$('#chOk').textContent=TR('Guardar');$('#chSug').textContent=''}
   else{const g=chSuggest();$('#chTx').value=mhz(g.tx);$('#chRx').value=mhz(g.rx);$('#chMt').textContent=TR('Añadir canal');$('#chOk').textContent=TR('Añadir');
     $('#chSug').textContent=g.edge?TR('(propuesta: la siguiente libre; queda en el borde de la banda)'):TR('(propuesta: la siguiente libre, zona buena)')}
@@ -1416,7 +1421,7 @@ $('#chOk').onclick=()=>{const tx=parseFloat($('#chTx').value),rx=parseFloat($('#
   if(base){const M=CHM[k][0];$(CHM[k][1]).checked=true;$('#cf'+M+'Tx').value=tx.toFixed(4);$('#cf'+M+'Rx').value=rx.toFixed(4);
     if(k==='dmr'){if($('#chHost').value.trim())$('#dNh').value=$('#chHost').value.trim();$('#dNp').value=$('#chPort').value||62031;if($('#chPw').value)$('#dNw').value=$('#chPw').value;if($('#chNm').value)$('#dNn').value=$('#chNm').value;bmLoad()}
     if(k==='ysf')$('#yStart').value=$('#chYs').value;if(k==='nxdn')$('#nStatic').value=$('#chNs').value}
-  else{const net=k==='dmr'?{name:$('#chNm').value.trim(),host:$('#chHost').value.trim(),port:+$('#chPort').value||62031,password:$('#chPw').value,essid:$('#chEs').value.trim()}
+  else{const net=k==='dmr'?{name:$('#chNm').value.trim(),host:$('#chHost').value.trim(),port:+$('#chPort').value||62031,password:$('#chPw').value,essid:$('#chEs').value.trim(),ts1:$('#chT1').value.trim(),ts2:$('#chT2').value.trim()}
       :k==='ysf'?{startup:$('#chYs').value.trim()}:{static:$('#chNs').value.trim()};
     if(k==='dmr'){if(!net.host)return bad(TR('Falta el servidor (máster)'));if(!/^\d{2}$/.test(net.essid))return bad(TR('ESSID de 2 cifras (01-99)'));
       const used=[$('#dSuf').value||'00'].concat(EXTRA.filter((x,i)=>x.mode==='dmr'&&!(CHED&&i===CHED.idx)).map(x=>x.net.essid));if(used.includes(net.essid))return bad(TR('Ese ESSID ya lo usa otro canal DMR'))}
@@ -1438,7 +1443,7 @@ $('#dSave').onclick=async()=>{const b={callsign:$('#dCs').value,dmr_id:$('#dId')
   rx_gain:$('#dRg').value,tx_gain:$('#dTg').value,rx_level:$('#dRl').value,tx_level:$('#dTl').value,level:$('#dLv').value,tetra_level:$('#dTlv').value,
   control_delay:$('#dCd').value,hub_lead_blocks:$('#dLead').value,tx_invert:$('#dTi').checked,rx_invert:$('#dRi').checked,cw_id:$('#dCw').checked,talker_alias:$('#dTa').checked,ta_format:$('#dTaf').value,ta_only_hotspot:$('#dTah').checked,
   network:{name:$('#dNn').value,host:$('#dNh').value,port:$('#dNp').value,password:$('#dNw').value,bm_api_key:$('#dNk').value},
-  networks2:[0,1].map(k=>({enabled:$('#n2On'+k).checked,name:$('#n2Nm'+k).value,host:$('#n2Hs'+k).value,port:+$('#n2Pt'+k).value||62031,password:$('#n2Pw'+k).value,prefix:+$('#n2Px'+k).value})),
+  networks2:[0,1].map(k=>({enabled:$('#n2On'+k).checked,name:$('#n2Nm'+k).value,host:$('#n2Hs'+k).value,port:+$('#n2Pt'+k).value||62031,password:$('#n2Pw'+k).value,prefix:+$('#n2Px'+k).value,ts1:$('#n2T1'+k).value,ts2:$('#n2T2'+k).value})),
   modes:{dmr:$('#mDmr').checked,ysf:$('#mYsf').checked,nxdn:$('#mNxdn').checked},
   remote_mode:{enabled:$('#rmOn').checked,allow_off:$('#rmOff').checked,tetra_issis:$('#rmTetra').value,dmr_ids:$('#rmDmr').value,ysf_calls:$('#rmYsf').value,nxdn_ids:$('#rmNxdn').value,code_base:$('#rmBase').value},
   ysf:{startup:$('#yStart').value,inactivity_min:$('#yInact').value,revert:$('#yRev').checked,wiresx_passthrough:$('#yWx').checked},

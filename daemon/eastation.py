@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.8.8"
+VERSION = "0.8.9"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2639,6 +2639,14 @@ def ports(i):
 
 NET2_PREFIXES = (8, 9, 1)
 
+def _tg_list(v):
+    return ",".join(t for t in re.split(r"[ ,;]+", str(v or "")) if t.isdigit() and 0 < int(t) < 100000000)[:120]
+
+def dmr_options(n):
+    """TG estáticos para redes tipo FreeDMR/ADN: la cadena Options que DMRGateway manda al máster al conectar."""
+    o = "".join(f"TS{k}={_tg_list(n.get('ts' + str(k)))};" for k in (1, 2) if _tg_list(n.get("ts" + str(k))))
+    return [("Options", o)] if o else []
+
 def extra_dmr_networks(d, rid):
     """Redes DMR adicionales (DMR Network 2, 3…) con prefijo: el TG P000001-P999999 de la radio va a esa
     red como TG 1-999999 (p. ej. prefijo 8: TG 8000091 → TG 91). DMRGateway mira las reglas de todas las
@@ -2651,7 +2659,7 @@ def extra_dmr_networks(d, rid):
             rules += [("TGRewrite", f"{sl},{pre + 1},{sl},1,999999"), ("PCRewrite", f"{sl},{pre + 1},{sl},1,999999")]
         out.append((f"DMR Network {k + 2}", [("Enabled", 1), ("Name", (x.get("name") or f"Red {k + 2}")[:20]),
                     ("Address", str(x["host"]).strip()), ("Port", int(x.get("port") or 62031)), *rules,
-                    ("Password", x.get("password") or "passw0rd"), ("Location", 0), ("Debug", 0)]))
+                    ("Password", x.get("password") or "passw0rd"), *dmr_options(x), ("Location", 0), ("Debug", 0)]))
     return out
 
 def dmr_files(c, mode):
@@ -2775,7 +2783,8 @@ def dmr_files(c, mode):
                     ("XLX Network", [("Enabled", 0)]),
                     ("DMR Network 1", [("Enabled", 1), ("Name", (net.get("name") or "DMR")[:20]), ("Address", str(net.get("host") or "").strip()),
                                        ("Port", int(net.get("port") or 62031)), ("PassAllPC", 1), ("PassAllPC", 2), ("PassAllTG", 1),
-                                       ("PassAllTG", 2), ("Password", net.get("password") or "passw0rd"), ("Location", 1), ("Debug", 0)]),
+                                       ("PassAllTG", 2), ("Password", net.get("password") or "passw0rd"),
+                                       *(dmr_options(net) if ex else []), ("Location", 1), ("Debug", 0)]),
                     *([] if ex else extra_dmr_networks(d, rid)),
                     ("GPSD", [("Enable", 0)]), ("APRS", [("Enable", 0)]),
                     ("MQTT", [("Address", "127.0.0.1"), ("Port", 1883), ("Keepalive", 60), ("Auth", 0), ("Name", mq)]),
@@ -4323,7 +4332,8 @@ class Handler(BaseHTTPRequestHandler):
                         n = x.get("net") or {}; nn = {}
                         if x["mode"] == "dmr":
                             nn = {"name": str(n.get("name") or "")[:20], "host": re.sub(r"[^\w.\-:]", "", str(n.get("host") or ""))[:80],
-                                  "port": int(n.get("port") or 62031), "essid": re.sub(r"\D", "", str(n.get("essid") or ""))[:2]}
+                                  "port": int(n.get("port") or 62031), "essid": re.sub(r"\D", "", str(n.get("essid") or ""))[:2],
+                                  "ts1": _tg_list(n.get("ts1")), "ts2": _tg_list(n.get("ts2"))}
                             pw = str(n.get("password") or "")
                             prev = ((old.get(x.get("from", -1)) or {}).get("net") or {}).get("password", "")
                             nn["password"] = prev if pw in ("", MASK) else pw[:64]
@@ -4377,7 +4387,7 @@ class Handler(BaseHTTPRequestHandler):
                         if pw == MASK: pw = (old[k].get("password") if k < len(old) else "") or ""
                         new.append({"enabled": bool(x.get("enabled")), "name": str(x.get("name") or "").strip()[:20],
                                     "host": str(x.get("host") or "").strip()[:80], "port": int(x.get("port") or 62031),
-                                    "password": pw[:80], "prefix": pre})
+                                    "password": pw[:80], "prefix": pre, "ts1": _tg_list(x.get("ts1")), "ts2": _tg_list(x.get("ts2"))})
                     d["networks2"] = new
             except (ValueError, TypeError) as e:
                 return self._send(400, {"ok": False, "error": "dato no válido: " + str(e)})
