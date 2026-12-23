@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -3410,6 +3410,74 @@ class EngineLink:
             S.brew = bool(m.get("connected"))
             S.emit("engine", state="brew", text="Core Brew conectado" if S.brew else "Core Brew desconectado")
 
+def time_synced():
+    """¿Ha puesto la hora el NTP? Sin reloj propio, la Pi arranca con la hora de su último apagado."""
+    ok, out = _run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], 5)
+    return ok and out.strip() == "yes"
+
+def brew_reachable(host, port, tls):
+    """¿Se llega al core desde aquí? (DNS + TCP, sin tocar la sesión del motor)."""
+    import socket
+    try:
+        socket.create_connection((host, int(port)), timeout=6).close(); return True
+    except OSError: return False
+
+ENGINE_TIME_DROPIN = "/etc/systemd/system/eastation-bs.service.d/eastation-hora.conf"
+ENGINE_TIME_TXT = """# EA Station: antes de arrancar la BTS, espera (como mucho 90 s) a que la Pi tenga la hora
+# buena por NTP. Sin ella la conexión TLS con Brew falla (pasa en el coche al arrancar)
+[Service]
+TimeoutStartSec=180
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 45); do [ "$(timedatectl show -p NTPSynchronized --value)" = yes ] && exit 0; sleep 2; done; exit 0'
+"""
+
+def ensure_engine_time_dropin():
+    try:
+        with open(ENGINE_TIME_DROPIN) as f:
+            if f.read() == ENGINE_TIME_TXT: return
+    except OSError: pass
+    try:
+        os.makedirs(os.path.dirname(ENGINE_TIME_DROPIN), exist_ok=True)
+        with open(ENGINE_TIME_DROPIN, "w") as f: f.write(ENGINE_TIME_TXT)
+        _run(["systemctl", "daemon-reload"], 30)
+    except OSError as e: print("no se pudo escribir", ENGINE_TIME_DROPIN, e)
+
+class BrewGuard:
+    """En el coche la Pi arranca antes de que el móvil dé internet: la primera conexión con
+    Brew falla (sin red o con la hora mal, y con la hora mal el TLS no valida). Este vigilante
+    reinicia el motor cuando la hora se pone bien o cuando el core vuelve a ser alcanzable y
+    Brew sigue caído. Como mucho una vez cada 3 minutos."""
+    DOWN_SECS = 60
+    GAP_SECS = 180
+
+    def __init__(self, cfg): self.cfg = cfg; self.down_since = None; self.last = 0; self.was_synced = None
+
+    def restart(self, why):
+        self.last = time.time(); self.down_since = None
+        S.emit("engine", state="brew", text="Reconectando con Brew: " + why)
+        systemctl("restart", self.cfg.data["engine"]["unit"])
+
+    def loop(self):
+        time.sleep(30)
+        while True:
+            try: self.tick()
+            except Exception as e: print("BrewGuard:", e)
+            time.sleep(15)
+
+    def tick(self):
+        c = self.cfg.data; net = c.get("network") or {}; now = time.time()
+        if not net.get("core_host") or not engine_wanted(c) or engine_status(c["engine"]["unit"]) != "active":
+            self.down_since = None; return
+        sync = time_synced()
+        if self.was_synced is False and sync and S.brew is not True and now - self.last > 30:
+            self.was_synced = sync
+            return self.restart("la hora ya está bien")
+        self.was_synced = sync
+        if S.brew is True: self.down_since = None; return
+        self.down_since = self.down_since or now
+        if now - self.down_since < self.DOWN_SECS or now - self.last < self.GAP_SECS: return
+        if brew_reachable(net["core_host"], net.get("core_port") or 443, net.get("core_tls", True)):
+            self.restart("el core vuelve a estar accesible")
+
 # ----------------------------------------------------------------- demo
 DEMO_USERS = {"1000001": ("EA0DM1", "Operador 1"), "1000002": ("EA0DM2", "Operador 2"),
               "1000003": ("EA0DM3", "Operador 3"), "1000004": ("EA0DM4", "Operador 4"),
@@ -4516,6 +4584,9 @@ def main():
                 S.emit("config", text="No se pudo montar el modo al arrancar: " + str(e)[:200])
         threading.Thread(target=boot_apply, daemon=True).start()
     if not a.demo: threading.Thread(target=MmdvmWatchdog(cfg).loop, daemon=True).start()
+    if not a.demo:
+        ensure_engine_time_dropin()
+        threading.Thread(target=BrewGuard(cfg).loop, daemon=True).start()
     if not a.demo and not engine_wanted(cfg.data) and engine_status(cfg.data["engine"]["unit"]) == "active":
         _systemctl("stop", cfg.data["engine"]["unit"])      # systemd la arranca al encender aunque no haya radio
     DMRINST = DmrInstaller(cfg)
