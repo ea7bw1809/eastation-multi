@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.8.9"
+VERSION = "0.9.0"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -556,7 +556,7 @@ UPD = None
 class LastHeard:
     """Historial de transmisiones (un registro por cada vez que alguien habla) en SQLite."""
     FIELDS = ("start", "dur", "issi", "callsign", "name", "city", "region", "country", "cc",
-              "gssi", "ts", "source", "mode")
+              "gssi", "ts", "source", "mode", "net")
 
     RAM_DIR = "/run/eastation"
 
@@ -572,6 +572,8 @@ class LastHeard:
                         " gssi TEXT, ts INTEGER, source TEXT)")
         if "mode" not in [r[1] for r in self.db.execute("PRAGMA table_info(calls)")]:
             self.db.execute("ALTER TABLE calls ADD COLUMN mode TEXT DEFAULT ''")
+        if "net" not in [r[1] for r in self.db.execute("PRAGMA table_info(calls)")]:
+            self.db.execute("ALTER TABLE calls ADD COLUMN net TEXT DEFAULT ''")   # red DMR por la que entró
         self.db.execute("CREATE INDEX IF NOT EXISTS calls_issi ON calls(issi)")
         self.db.execute("CREATE INDEX IF NOT EXISTS calls_start ON calls(start)")
         self.db.commit()
@@ -1220,7 +1222,7 @@ class State:
         # quién habla en MMDVM (modos dmr y both): 1 y 2 = slots DMR, "ysf", "nxdn"
         self.dmr = {1: None, 2: None, "ysf": None, "nxdn": None}
 
-    def mm_start(self, key, src, dst, source, mode, callsign=None, ts=None):
+    def mm_start(self, key, src, dst, source, mode, callsign=None, ts=None, net=""):
         """Empieza un pase MMDVM. src: DMR ID, indicativo YSF o ID NXDN; dst: TG ya formateado."""
         inf = self.info(callsign or src); now = time.time()
         if callsign: inf["callsign"] = callsign
@@ -1228,7 +1230,7 @@ class State:
             old = self.dmr.get(key)
             if old and old.get("issi") == str(src): return
             self.dmr[key] = {"use": "voz", "mode": mode, "issi": str(src), "callsign": inf["callsign"],
-                             "gssi": str(dst or "?"), "since": now, "source": source,
+                             "gssi": str(dst or "?"), "since": now, "source": source, "net": str(net or "")[:24],
                              "ts": ts if ts is not None else (key if isinstance(key, int) else 0),
                              "chan": key if isinstance(key, str) and key not in ("ysf", "nxdn") else None, **{k: inf[k] for k in self.PUBLIC if k in inf}}
             seg = dict(self.dmr[key])
@@ -1243,8 +1245,8 @@ class State:
         self.emit("call_end", ts=seg["ts"], issi=seg["issi"], callsign=seg["callsign"], gssi=seg["gssi"],
                   dur=round(time.time() - seg["since"], 1), source=seg["source"], mode=seg["mode"])
 
-    def dmr_start(self, slot, src, dst, group, source, ts=None):
-        self.mm_start(slot, src, str(dst or "?") if group else "PC " + str(dst or "?"), source, "dmr", ts=ts)
+    def dmr_start(self, slot, src, dst, group, source, ts=None, net=""):
+        self.mm_start(slot, src, str(dst or "?") if group else "PC " + str(dst or "?"), source, "dmr", ts=ts, net=net)
 
     def dmr_end(self, slot, ber=None): self.mm_end(slot)
 
@@ -3152,10 +3154,27 @@ class DmrListener:
             if tgt: remote_mode_request(tgt, "dmr", S.who(str(d["src_id"]))[0] if hasattr(S, "who") else str(d["src_id"]), d["src_id"])
         k = slot if base else f"{inst}:{slot}"
         if act in ("start", "late_entry") and d.get("src_id"):
-            S.dmr_start(k, d["src_id"], d.get("dst_id"), d.get("group") == "yes", src, ts=slot)
+            S.dmr_start(k, d["src_id"], d.get("dst_id"), d.get("group") == "yes", src, ts=slot, net=dmr_net_name(inst, d.get("dst_id")))
         elif act in ("end", "lost", "timeout"):
             if src == "rf" and d.get("ber") is not None: LAST_RF[rk("dmr")] = {"cs": str(d.get("src_id") or ""), "ber": d.get("ber"), "t": time.time()}
             S.dmr_end(k, d.get("ber"))
+
+def dmr_net_name(inst, dst):
+    """Red DMR de un pase: la del canal añadido, la red adicional si el TG lleva su prefijo, o la principal."""
+    try:
+        c = CFG.data; d = c.get("dmr") or {}
+        if inst not in ("main", "dmr"):
+            i = next((i for i in mm_instances(c) if i["name"] == inst), None)
+            n = (i or {}).get("net") or {}
+            return n.get("name") or n.get("host") or inst.upper()
+        try: tg = int(str(dst))
+        except (TypeError, ValueError): tg = 0
+        for x in d.get("networks2") or []:
+            pre = int(x.get("prefix") or 0) * 1000000
+            if x.get("enabled") and pre and pre < tg < pre + 1000000: return x.get("name") or x.get("host") or ""
+        nw = d.get("network") or {}
+        return nw.get("name") or "BrandMeister"
+    except Exception: return ""
 
 DMRL = None
 CFG = None

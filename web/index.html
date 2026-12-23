@@ -315,7 +315,7 @@ header.top{border-bottom-color:var(--edge)}
 #tmH button{background:none;border:0;color:var(--mut);padding:4px 10px;cursor:pointer;font-weight:600;font-size:12px}#tmH button.on{background:var(--acc);color:#031026}#lhTable td.wrap{white-space:normal;min-width:140px}
 #lhTable tr.live td{background:rgba(255,92,122,.08)}
 .tagx{font-size:10.5px;font-weight:700;letter-spacing:.8px;padding:2px 7px;border-radius:5px;background:rgba(59,139,255,.18);color:var(--acc2)}
-.tagx.rf{background:rgba(54,224,124,.16);color:var(--ok)}.tagx.dmr{background:rgba(180,110,255,.2);color:#c79bff}.tagx.ysf{background:rgba(255,170,60,.18);color:#ffb85e}.tagx.nxdn{background:rgba(60,220,170,.16);color:#4fe0b8}
+.tagx.rf{background:rgba(54,224,124,.16);color:var(--ok)}.tagx.net{background:rgba(255,166,48,.14);color:#ffb85e;font-weight:600;letter-spacing:.2px}.tagx.dmr{background:rgba(180,110,255,.2);color:#c79bff}.tagx.ysf{background:rgba(255,170,60,.18);color:#ffb85e}.tagx.nxdn{background:rgba(60,220,170,.16);color:#4fe0b8}
 .mmsw{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0 6px}.mmsec{border-top:1px solid var(--edge2);margin-top:14px;padding-top:10px}.mmsec[hidden]{display:none}.tagx.tet{background:rgba(60,200,255,.16);color:var(--acc)}
 .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}@media(max-width:700px){.modes{grid-template-columns:1fr}}
 .mode{border:1px solid var(--edge2);border-radius:10px;padding:12px 14px;cursor:pointer;background:var(--card);position:relative}
@@ -1979,7 +1979,7 @@ function fmtWhen(t){const d=new Date(t*1000),n=new Date();const hm=d.toLocaleTim
 const modeTag=r=>['dmr','ysf','nxdn'].includes(r.mode)?`<span class="tagx ${r.mode}">${r.mode.toUpperCase()}</span> `:(MODE()!=='tetra'?'<span class="tagx tet">TETRA</span> ':'');
 const tgTxt=g=>/^\d+$/.test(String(g))?'TG '+g:String(g||'');
 const MODE=()=>((CFG||ST&&ST.config||{}).radio||{}).mode||'tetra';
-function lhRow(r,live){const src=modeTag(r)+(r.source==='red'?'<span class="tagx">RED</span>':'<span class="tagx rf">RF</span>');
+function lhRow(r,live){const src=modeTag(r)+(r.source==='red'?'<span class="tagx">RED</span>':'<span class="tagx rf">RF</span>')+(r.net?` <span class="tagx net">${esc(r.net)}</span>`:'');
   const loc=[r.city,r.region,r.country].filter(Boolean).join(', ');
   return `<tr class="${live?'live':''}"><td class="mono hint">${live?'<span class="tagx air">EN EL AIRE</span>':fmtWhen(r.start)}</td><td>${flag(r)}<b>${esc(r.callsign)}</b><div class="hint mono" style="font-size:11px">${esc(r.issi)}</div></td>
     <td class="wrap">${esc(r.name||'')}</td><td class="wrap hint">${esc(loc)}</td><td class="mono">${esc(tgTxt(r.gssi))}</td>
