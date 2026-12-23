@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.8.7"
+VERSION = "0.8.8"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -3806,8 +3806,12 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/dmr/log":
             k = parse_qs(u.query).get("unit", ["host"])[0]
             unit2 = DMR_UNITS.get(k) or ("mosquitto.service" if k == "mqtt" else None)
-            mt = re.fullmatch(r"(iq|host)-(main|dmr|ysf|nxdn)", k)
+            mt = re.fullmatch(r"(iq|host)-((?:main|dmr|ysf|nxdn)\d*)", k)      # dmr2, ysf2…: canales añadidos
             if mt: unit2 = (iq_unit if mt.group(1) == "iq" else host_unit)(mt.group(2))
+            mg = re.fullmatch(r"gw-((?:dmr|ysf|nxdn)\d+)", k)                   # pasarela de un canal añadido
+            if mg:
+                ii = next((i for i in mm_instances(self.cfg.data) if i["name"] == mg.group(1) and i.get("extra")), None)
+                unit2 = gw_unit(ii) if ii else None
             if not unit2: return self._send(400, {"error": "unidad"})
             ok, out = _run(["journalctl", "-u", unit2, "-n", "80", "--no-pager", "-o", "short-iso"], timeout=15)
             return self._send(200, {"lines": out.splitlines()[-80:]})
