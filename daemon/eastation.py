@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2305,7 +2305,7 @@ def remote_mode_request(target, via, who, ident):
     label = {"tetra": "TETRA", "dmr": "DMR · YSF · NXDN", "both": "TETRA + DMR · YSF · NXDN"}[new]
     S.emit("config", text=f"Cambio a {label} pedido desde el walkie {who} ({via.upper()})")
     def run():
-        time.sleep(4)                                     # que termine la transmisión que lo ha pedido
+        time.sleep(SDS_SETTLE)                            # que termine la transmisión y llegue el acuse
         try: ok, msg = apply_mode(CFG, new)
         except Exception as e: ok, msg = False, str(e)
         S.emit("config", text=(f"Modo {label} activo (desde el walkie {who})" if ok else f"No se pudo pasar a {label}: {str(msg)[:150]}"))
@@ -2318,11 +2318,13 @@ def remote_poweroff(who, via):
     _remote_last[0] = -1
     S.emit("engine", state="apagar", text=f"Apagando la Raspberry (desde el walkie {who}, {via.upper()})")
     def run():
-        time.sleep(4)                                         # que termine la transmisión que lo ha pedido
+        time.sleep(SDS_SETTLE)                                # que termine la transmisión y llegue el acuse
         if LH: LH.flush()
         if not getattr(Handler, "demo", False): subprocess.Popen(["systemctl", "poweroff"])
     threading.Thread(target=run, daemon=True).start()
     return True, "Apagando la Raspberry. Para encenderla, quita y pon la alimentacion"
+
+SDS_SETTLE = 6        # segundos entre contestar a una orden por SDS y reiniciar la BTS o apagar
 
 class SdsCommands:
     """Órdenes en SDS de texto al ISSI 9999 desde walkies autorizados:
@@ -2387,7 +2389,9 @@ class SdsCommands:
         if not prof: return self.reply(issi, f"No existe el perfil {arg}. " + self.profiles_text())
         if prof["id"] == self.cfg.data.get("active_profile"): return self.reply(issi, f"Ya estas en {prof['name']}")
         self.reply(issi, f"Cambiando a {prof['name']}...")
-        time.sleep(1.5)
+        # la radio espera el acuse de su SDS y el «Cambiando a…»: si la BTS se reinicia antes,
+        # da el mensaje por fallido («Fallo de mensaje») aunque el cambio se haga
+        time.sleep(SDS_SETTLE)
         try:
             self.cfg.activate_profile(prof["id"]); self.cfg.save()
             ok, msg = render_engine_config(self.cfg)
