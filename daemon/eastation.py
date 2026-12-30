@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -3898,7 +3898,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/dmr/ysf-reflectors":
             return self._send(200, {"reflectors": ysf_reflectors(self.demo)})
         if p == "/api/dmr/bm-static":
-            if self.demo: return self._send(200, {"ok": True, "device": "2147630", "statics": [{"slot": 1, "tg": 214}, {"slot": 2, "tg": 2141}]})
+            if self.demo: return self._send(200, {"ok": True, "device": "2140001", "statics": [{"slot": 1, "tg": 214}, {"slot": 2, "tg": 2141}]})
             try: return self._send(200, {"ok": True, "device": bm_device_id(self.cfg.data), "statics": bm_statics(self.cfg.data)})
             except Exception as e: return self._send(200, {"ok": False, "error": str(e)[:200]})
         if p == "/api/dmr/masters":
@@ -4116,7 +4116,7 @@ class Handler(BaseHTTPRequestHandler):
                     if "on_" + body["event"] not in NX_EVENTS: return self._send(400, {"error": "evento"})
                     mm = [k for k, on in mm_modes(self.cfg.data).items() if on]
                     if radio_mode(self.cfg.data) == "dmr" and mm and body["event"] in ("call_start", "call_end"):
-                        ev.update(mode=mm[0], callsign="EA7BW", issi="2147001",
+                        ev.update(mode=mm[0], callsign="EA0DM1", issi="2140001",
                                   gssi={"dmr": "214", "ysf": "EUROPELINK", "nxdn": "21465"}[mm[0]])
                     sent = NX.send(NX.c["on_" + body["event"]], NX.ev_vars(ev))
                     NX.state = "sds"; NX.until = time.time() + 15

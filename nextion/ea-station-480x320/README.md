@@ -60,7 +60,7 @@ Para **todos** los textos: *sta* = **crop image**, *picc* = el fondo de su pági
 |---|---|---|---|---|---|---|---|---|
 | `t_hora` | 300 | 8 | 172 | 20 | 0 | 40508 | 2 | 12:34:56  15 s  45°C |
 | `t_freq` | 12 | 40 | 300 | 18 | 0 | 32155 | 0 | DL 438.0000  UL 430.4000 MHz |
-| `t_main` | 20 | 84 | 440 | 36 | 2 | 65535 | 0 | EA7BW  Juan Carlos |
+| `t_main` | 20 | 84 | 440 | 36 | 2 | 65535 | 0 | EA0XXX  Nombre |
 | `t_ip` | 318 | 40 | 150 | 18 | 0 | 23605 | 2 | IP 192.168.0.107 |
 | `t_pais` | 58 | 124 | 150 | 20 | 0 | 11967 | 0 | España |
 | `t_provincia` | 210 | 124 | 250 | 20 | 0 | 48797 | 0 | Andalucía · Córdoba |
@@ -79,7 +79,7 @@ Para **todos** los textos: *sta* = **crop image**, *picc* = el fondo de su pági
 | objeto | x | y | w | h | font | pco | xcen | ejemplo |
 |---|---|---|---|---|---|---|---|---|
 | `t_emerg_hora` | 250 | 10 | 222 | 20 | 0 | 64920 | 2 | 09/12 12:34:56 |
-| `t_emerg_call` | 22 | 70 | 436 | 36 | 2 | 65535 | 0 | EA7BW Juan Carlos |
+| `t_emerg_call` | 22 | 70 | 436 | 36 | 2 | 65535 | 0 | EA0XXX Nombre |
 | `t_emerg_issi` | 56 | 116 | 300 | 22 | 0 | 64920 | 0 | ISSI: 2147001 |
 | `t_emerg_tg` | 22 | 180 | 206 | 32 | 1 | 64936 | 0 | TG: 91 |
 | `t_emerg_gps` | 256 | 184 | 206 | 22 | 0 | 65535 | 0 | GPS: -- |
@@ -93,7 +93,7 @@ Para **todos** los textos: *sta* = **crop image**, *picc* = el fondo de su pági
 |---|---|---|---|---|---|---|---|---|
 | `t_hora` | 250 | 10 | 222 | 20 | 0 | 40508 | 2 | 09/12 12:34 |
 | `t_sfreq` | 12 | 40 | 456 | 18 | 0 | 32155 | 0 | DL 438.0000  UL 430.4000 MHz |
-| `t_sds` | 56 | 90 | 404 | 30 | 1 | 65535 | 0 | EA7BW Juan Carlos |
+| `t_sds` | 56 | 90 | 404 | 30 | 1 | 65535 | 0 | EA0XXX Nombre |
 | `t_smg` | 20 | 162 | 440 | 26 | 0 | 61215 | 0 | Hola, ¿me copias por el 214? |
 | `t_smg2` | 20 | 191 | 440 | 26 | 0 | 61215 | 0 | Estoy en el coche, llego en |
 | `t_smg3` | 20 | 220 | 440 | 26 | 0 | 61215 | 0 | diez minutos. |
