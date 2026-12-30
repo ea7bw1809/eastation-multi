@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.15"
+VERSION = "0.9.16"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -2631,6 +2631,7 @@ def mm_instances(c, mode=None):
         k = x.get("mode")
         if k not in MODE_LABEL or not mm[k]: continue
         cnt[k] += 1; n = f"{k}{cnt[k]}"
+        if x.get("paused"): continue
         out.append({"name": n, "mode": k, "label": inst_label(n), "modes": {y: y == k for y in ("dmr", "ysf", "nxdn")},
                     "tx": int(x.get("tx_freq_hz") or 0), "rx": int(x.get("rx_freq_hz") or 0), "duplex": True,
                     "extra": True, "net": x.get("net") or {}})
@@ -4014,6 +4015,8 @@ class Handler(BaseHTTPRequestHandler):
             snap["pluto"] = ({"installed": True, "busy": False, "msg": "", "log": []} if self.demo else PLUTO_INST.status()) if is_pluto(self.cfg.data) or PLUTO_INST.busy or PLUTO_INST.msg else None
             snap["rx_restarts"] = RXWD.restarts if RXWD else 0
             snap["carriers"] = multinet_carriers(self.cfg.data)
+            try: snap["plan"] = channel_plan(self.cfg.data)
+            except Exception as e: snap["plan"] = None; print("plan de canales:", e)
             S.set_carriers(len(snap["carriers"]) or 1); snap["timeslots"] = dict(S.timeslots)
             snap["multicore"] = (DEMO_MUX if self.demo else brewmux_status()) if multicore_active(self.cfg.data) else None
             if UPD:
@@ -4426,9 +4429,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200 if ok else 500, {"ok": ok, "msg": msg})
         if p == "/api/multicore":
             try:
+                old = {str(x.get("profile")): bool(x.get("paused")) for x in (self.cfg.data.get("multicore") or {}).get("cores") or []}
                 mc = {"enabled": bool(body.get("enabled")), "mode": "net" if body.get("mode") == "net" else "groups",
                       "cores": [{"profile": str(x.get("profile") or ""), "groups": str(x.get("groups") or "").strip(),
-                                 "dl_mhz": str(x.get("dl_mhz") or "").strip()}
+                                 "dl_mhz": str(x.get("dl_mhz") or "").strip(), "paused": old.get(str(x.get("profile") or ""), False)}
                                 for x in (body.get("cores") or [])][:6]}
             except (AttributeError, TypeError): return self._send(400, {"ok": False, "error": "datos no válidos"})
             errs = []
@@ -4701,6 +4705,20 @@ class Handler(BaseHTTPRequestHandler):
             if self.demo: return self._send(200, {"ok": True, "msg": "demo: no se instala nada"})
             ok, msg = PLUTO_INST.start()
             return self._send(200 if ok else 409, {"ok": ok, "msg": msg})
+        if p == "/api/net/toggle":
+            key = str(body.get("key") or ""); on = bool(body.get("on")); c = self.cfg.data
+            it = next((x for x in channel_plan(c)["items"] if x["key"] == key), None)
+            if not it or not it.get("toggle"): return self._send(400, {"ok": False, "error": "esa red no se puede pausar (usa RF KILL)"})
+            if it["kind"] == "tetra": c["multicore"]["cores"][it["core"]]["paused"] = not on
+            else: c["dmr"]["extra"][it["extra_idx"]]["paused"] = not on
+            if self.demo: return self._send(200, {"ok": True, "msg": "demo: " + ("conectada" if on else "pausada")})
+            self.cfg.save()
+            if it["kind"] == "tetra":
+                ok, msg = render_engine_config(self.cfg)
+                if ok: ok, msg = apply_engine(self.cfg)
+            else: ok, msg = apply_mode(self.cfg)
+            S.emit("config", text=f"{it['name']}: " + ("conectada" if on else "pausada"))
+            return self._send(200 if ok else 500, {"ok": ok, "msg": msg})
         if p == "/api/diag":
             if self.demo:
                 return self._send(200, {"ok": True, "checks": [
@@ -5128,6 +5146,7 @@ def multinet_cells(c):
     if radio_mode(c) == "both" or not c["rf"].get("enabled"): return []
     n = c["network"]; seen = {(int(n["mcc"]), int(n["mnc"]))}; out = []
     for x in mc.get("cores") or []:
+        if x.get("paused"): continue
         p = next((q for q in c.get("profiles") or [] if q["id"] == x.get("profile")), None)
         if not p: continue
         k = (int(p["mcc"]), int(p["mnc"]))
@@ -5159,6 +5178,49 @@ def multinet_cell_of(c, carrier_num):
     for i, x in enumerate(cs):
         if carrier_num is not None and int(carrier_num) == x["carrier"]: return i, x["name"]
     return 0, (cs[0]["name"] if cs else "")
+
+def channel_plan(c):
+    """Todas las portadoras de la Pi para el plan de canales y las tarjetas de red: TETRA (una o
+    varias redes) y canales MMDVM, con su centro y ventana del SDR. Incluye las pausadas."""
+    mode = radio_mode(c); rf = c["rf"]; dx = int(rf["duplex_hz"]); items = []
+    if mode in ("tetra", "both") and rf.get("enabled"):
+        ap = next((p for p in c.get("profiles") or [] if p["id"] == c.get("active_profile")), None)
+        n = c["network"]; dl0 = int(rf["dl_freq_hz"])
+        items.append({"key": "tetra:0", "kind": "tetra", "name": ap["name"] if ap else "TETRA", "net": f"{n['mcc']}/{n['mnc']}",
+                      "dl": dl0, "ul": dl0 + dx, "paused": False, "toggle": False, "slots": 3, "idx": 0})
+        mc = c.get("multicore") or {}
+        if mc.get("enabled") and mc.get("mode") == "net" and mode == "tetra":
+            for i, x in enumerate(mc.get("cores") or []):
+                p = next((q for q in c.get("profiles") or [] if q["id"] == x.get("profile")), None)
+                try: dl = int(round(float(str(x.get("dl_mhz")).replace(",", ".")) * 1e6))
+                except (TypeError, ValueError): continue
+                if not p: continue
+                items.append({"key": f"tetra:{i + 1}", "kind": "tetra", "name": p["name"], "net": f"{p['mcc']}/{p['mnc']}",
+                              "dl": dl, "ul": dl + dx, "paused": bool(x.get("paused")), "toggle": True, "slots": 3, "core": i})
+    d = c.get("dmr") or {}
+    if mode != "tetra":
+        allx = list(d.get("extra") or []); cnt = {k: 1 for k in MODE_LABEL}; xi = {}
+        for j, x in enumerate(allx):
+            k = x.get("mode")
+            if k in MODE_LABEL: cnt[k] += 1; xi[f"{k}{cnt[k]}"] = j
+        for i in mm_instances(c, mode):
+            items.append({"key": "mm:" + i["name"], "kind": i["mode"] or "mmdvm", "name": i["label"], "net": (i.get("net") or {}).get("name") or "",
+                          "dl": i["tx"], "ul": i["rx"], "paused": False, "toggle": bool(i.get("extra")), "slots": 2 if i["mode"] in (None, "dmr") else 1,
+                          "inst": i["name"], "extra_idx": xi.get(i["name"])})
+        for j, x in enumerate(allx):
+            if x.get("paused") and x.get("mode") in MODE_LABEL:
+                nm = next((k for k, v in xi.items() if v == j), x["mode"])
+                items.append({"key": "mm:" + nm, "kind": x["mode"], "name": inst_label(nm), "net": (x.get("net") or {}).get("name") or "",
+                              "dl": int(x.get("tx_freq_hz") or 0), "ul": int(x.get("rx_freq_hz") or 0), "paused": True, "toggle": True,
+                              "slots": 2 if x["mode"] == "dmr" else 1, "inst": nm, "extra_idx": j})
+    fs = int(rf.get("sample_rate") or 0) or 600000; center = None
+    if uses_hub(c, mode):
+        insts = mm_instances(c, mode)
+        if insts: crx, center = hub_centers(c, mode, insts); fs = HUB_FS
+    elif multinet_cells(c):
+        center = multinet_center([x["dl"] for x in items if x["kind"] == "tetra" and not x["paused"]], fs)
+    elif items: center = items[0]["dl"]
+    return {"center": center, "fs": fs, "dx": dx, "items": items}
 
 def multinet_plan(c, cells):
     """(Fs, centro TX, centro RX) comunes a todas las portadoras."""
