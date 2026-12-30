@@ -868,9 +868,11 @@ html[data-theme=light] #side .logo svg{filter:none}
     </div>
   </div>
   <div class="card" style="margin-top:14px"><h3>Varios cores a la vez</h3>
-    <p class="hint">La BTS se conecta a la vez al core del perfil conectado (el principal) y a los cores de abajo. Cada core adicional lleva sus grupos: las llamadas de esos grupos van y vienen solo por ese core. Todo lo demás (el resto de grupos, llamadas privadas y SDS) va por el principal. MCC, MNC y temporizadores son los del perfil conectado.</p>
-    <label class="sw" style="margin-top:10px"><input type="checkbox" id="mxEn"><span>Activar varios cores</span></label>
+    <label class="sw" style="margin-top:4px"><input type="checkbox" id="mxEn"><span>Activar varios cores</span></label>
     <div id="mxBox" style="margin-top:10px">
+      <div class="lhbar"><div class="seg" id="mxMode"><button data-mxm="net">Por red (MNC)</button><button data-mxm="groups">Por grupos</button></div></div>
+      <p class="hint" id="mxHelpNet">Cada core es una red con su MCC/MNC y sale en otra portadora del mismo SXceiver. En el walkie eliges la red y vas a ese core con todos sus grupos, sin listas. La red principal es la del perfil conectado. Experimental: solo en modo TETRA, Raspberry Pi 4 o 5, y la potencia se reparte entre las portadoras. Deja unos 100 kHz entre portadoras.</p>
+      <p class="hint" id="mxHelpGrp">Una sola red (la del perfil conectado). Cada core adicional lleva sus grupos: las llamadas de esos grupos van y vienen solo por ese core. Todo lo demás (el resto de grupos, llamadas privadas y SDS) va por el principal.</p>
       <div id="mxRows"></div>
       <div class="btns"><button class="btn" id="mxAdd">+ Añadir core</button><button class="btn p" id="mxSave">Guardar y aplicar</button></div>
     </div>
@@ -2165,11 +2167,15 @@ $('#mcSave').onclick=async()=>{if($('#mcEn').checked&&!confirmBox('Varias celdas
 
 /* ---------- varios cores ---------- */
 let MX=[];
-function mxFill(){const m=(CFG||{}).multicore||{enabled:false,cores:[]};$('#mxEn').checked=!!m.enabled;MX=(m.cores||[]).map(x=>({profile:x.profile,groups:x.groups||''}));mxRows()}
-function mxRows(){const c=CFG;if(!c)return;$('#mxBox').style.opacity=$('#mxEn').checked?1:.5;
-  const others=(c.profiles||[]).filter(p=>p.id!==c.active_profile);
-  $('#mxRows').innerHTML=MX.map((x,i)=>`<div class="mxrow"><label>Core (perfil)<select data-mx="${i}:profile"><option value="">— Elige un perfil —</option>${others.map(p=>`<option value="${esc(p.id)}" ${p.id===x.profile?'selected':''}>${esc(p.name)} · ${esc(p.core_host)}</option>`).join('')}</select></label>
-    <label>Grupos de este core<input value="${esc(x.groups)}" placeholder="2140-2149, 91" data-mx="${i}:groups"></label>
+let MXM='net';
+function mxFill(){const m=(CFG||{}).multicore||{enabled:false,cores:[]};$('#mxEn').checked=!!m.enabled;MXM=m.mode||(m.cores&&m.cores.length?'groups':'net');
+  MX=(m.cores||[]).map(x=>({profile:x.profile,groups:x.groups||'',dl_mhz:x.dl_mhz||''}));mxRows()}
+function mxRows(){const c=CFG;if(!c)return;$('#mxBox').style.opacity=$('#mxEn').checked?1:.5;const net=MXM==='net';
+  $$('[data-mxm]').forEach(b=>b.classList.toggle('on',b.dataset.mxm===MXM));$('#mxHelpNet').hidden=!net;$('#mxHelpGrp').hidden=net;
+  const others=(c.profiles||[]).filter(p=>p.id!==c.active_profile),ap=(c.profiles||[]).find(p=>p.id===c.active_profile);
+  $('#mxRows').innerHTML=(net?`<div class="hint" style="margin-bottom:8px">Red principal: ${esc(ap?ap.name:'perfil conectado')} · ${esc(c.network.mcc)}/${esc(c.network.mnc)} · ${(c.rf.dl_freq_hz/1e6).toFixed(4)} MHz</div>`:'')+MX.map((x,i)=>`<div class="mxrow"><label>${net?'Red (perfil)':'Core (perfil)'}<select data-mx="${i}:profile"><option value="">— Elige un perfil —</option>${others.map(p=>`<option value="${esc(p.id)}" ${p.id===x.profile?'selected':''}>${esc(p.name)} · ${net?esc(p.mcc)+'/'+esc(p.mnc):esc(p.core_host)}</option>`).join('')}</select></label>
+    ${net?`<label>Frecuencia DL (MHz)<input value="${esc(x.dl_mhz)}" inputmode="decimal" placeholder="${((c.rf.dl_freq_hz+(i?250000:100000))/1e6).toFixed(4)}" data-mx="${i}:dl_mhz"></label>`
+      :`<label>Grupos de este core<input value="${esc(x.groups)}" placeholder="2140-2149, 91" data-mx="${i}:groups"></label>`}
     <button class="btn d" style="padding:6px 12px" data-mxd="${i}">✕</button></div>`).join('')||'<div class="hint">Sin cores adicionales: pulsa «Añadir core». Los cores se crean como perfiles de conexión (arriba).</div>';
   $$('[data-mx]').forEach(e=>e.oninput=e.onchange=()=>{const [i,k]=e.dataset.mx.split(':');MX[+i][k]=e.value});
   $$('[data-mxd]').forEach(e=>e.onclick=()=>{MX.splice(+e.dataset.mxd,1);mxRows()})}
@@ -2179,9 +2185,11 @@ function mxStatus(){const m=ST&&ST.multicore,b=$('#mxSt');if(!b)return;
     (m.cores||[]).map(x=>`<span class="chip ${x.up?'ok':'bad'}" title="${esc(x.error||x.host)}">${x.up?'●':'○'} ${esc(x.name)}${x.main?' (principal)':' · '+esc(x.groups)}${x.up?'':' · sin conexión'}</span>`).join('')+
     (m.stale?'<span class="chip warn">el repartidor no responde</span>':'')}
 $('#mxEn').onchange=mxRows;
-$('#mxAdd').onclick=()=>{if(MX.length>=6){toast('Máximo 6 cores adicionales');return}MX.push({profile:'',groups:''});mxRows()};
+$$('[data-mxm]').forEach(b=>b.onclick=()=>{MXM=b.dataset.mxm;mxRows()});
+$('#mxAdd').onclick=()=>{const mx=MXM==='net'?2:6;if(MX.length>=mx){toast(MXM==='net'?'Máximo 2 redes extra en el SXceiver':'Máximo 6 cores adicionales');return}
+  MX.push({profile:'',groups:'',dl_mhz:MXM==='net'?((CFG.rf.dl_freq_hz+(MX.length?250000:100000))/1e6).toFixed(4):''});mxRows()};
 $('#mxSave').onclick=async()=>{if(!confirmBox('Se aplica a la BTS: puede cortar el Brew unos segundos. ¿Seguir?'))return;
-  if(await post('api/multicore',{enabled:$('#mxEn').checked,cores:MX})){CFG=null;fetchState()}};
+  if(await post('api/multicore',{enabled:$('#mxEn').checked,mode:MXM,cores:MX})){CFG=null;fetchState()}};
 
 /* ---------- asistente ---------- */
 let WZ={i:0,d:null,shown:false};

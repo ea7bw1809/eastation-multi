@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.5"
+VERSION = "0.9.6"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1771,7 +1771,9 @@ def build_engine_toml(cfg):
     off = int(cell["freq_offset"])
     main_carrier = int(round((dl - off - 400_000_000) / 25_000))
     L = ["# Generado por EA Station Multi " + VERSION + " - no editar a mano (usa el panel)",
-         'config_version = "0.6"', 'stack_mode = "Bs"', f'service_name = {_tv(c["engine"]["unit"].replace(".service", ""))}', "",
+         'config_version = "0.6"', 'stack_mode = "Bs"', f'service_name = {_tv(c["engine"]["unit"].replace(".service", ""))}']
+    if multinet_cells(c): L.append('network = "principal"')     # tiene que ir antes de la primera tabla
+    L += ["",
          "[phy_io]", f'backend = {_tv("SoapySdr" if rf["enabled"] else "None")}', "",
          "[phy_io.soapysdr]", f"tx_freq = {dl}", f"rx_freq = {ul}"]
     if radio_mode(c) == "both":
@@ -1779,7 +1781,12 @@ def build_engine_toml(cfg):
         L += ["ppm_err = 0.0", f"sample_rate = {HUB_FS}", 'device = "driver=eahub"']
     else:
         L.append(f"ppm_err = {float(rf['ppm_err'])}")
-        if int(rf.get("sample_rate") or 0) > 0: L.append(f"sample_rate = {int(rf['sample_rate'])}")
+        mnet0 = multinet_cells(c)
+        if mnet0:                # las portadoras comparten el SXceiver: misma Fs y mismo centro
+            fs, ctx, crx = multinet_plan(c, mnet0)
+            L += [f"sample_rate = {fs}", f"tx_center_freq = {ctx}", f"rx_center_freq = {crx}"]
+            if not str(rf.get("device") or "").strip(): L.append('device = "driver=sx"')
+        elif int(rf.get("sample_rate") or 0) > 0: L.append(f"sample_rate = {int(rf['sample_rate'])}")
         for k in ("device", "rx_antenna", "tx_antenna"):
             if str(rf.get(k) or "").strip(): L.append(f"{k} = {_tv(rf[k].strip())}")
     for k, v in (rf.get("gains") or {}).items():
@@ -1823,7 +1830,20 @@ def build_engine_toml(cfg):
     L += ["", "[dashboard]", "port = 0", f"https_port = {int(ed['port'])}", 'bind = "127.0.0.1"',
           f"username = {_tv(ed['user'])}", f"password = {_tv(ed['password'])}"]
     L += ["", "[security]", f"issi_whitelist = {_tv([int(x) for x in cell['issi_whitelist']])}"]
-    if net.get("core_host"):
+    mnet = multinet_cells(c)
+    if mnet:                     # varias redes: cada portadora con su MCC/MNC y su core
+        nets = [("principal", net)] + [(f"red{i + 1}", p) for i, (p, _) in enumerate(mnet)]
+        for name, n in nets:
+            L += ["", f"[networks.{name}]", f"mcc = {int(n['mcc'])}", f"mnc = {int(n['mnc'])}"]
+            if (n.get("core_host") or "").strip():
+                u = str(n.get("core_user") or "")
+                L += [f"[networks.{name}.brew]", f"host = {_tv(n['core_host'].strip())}", f"port = {int(n['core_port'])}",
+                      f"tls = {_tv(bool(n.get('core_tls', True)))}",
+                      f"username = {u if u.isdigit() else _tv(u)}", f"password = {_tv(n.get('core_pass', ''))}",
+                      f"reconnect_delay_secs = {int(tm['reconnect_delay_secs'])}",
+                      f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}"]
+                for k, v in c["brew_features"].items(): L.append(f"{k} = {_tv(bool(v))}")
+    elif net.get("core_host"):
         user = str(net.get("core_user") or "")
         if multicore_active(c):      # el motor habla con el repartidor local, que reparte los grupos entre los cores
             L += ["", "[brew]", 'host = "127.0.0.1"', f"port = {MUX_PORT}", "tls = false",
@@ -1837,8 +1857,20 @@ def build_engine_toml(cfg):
               f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}"]
         for k, v in c["brew_features"].items(): L.append(f"{k} = {_tv(bool(v))}")
     L += services_toml(c["services"])
+    if mnet:
+        fs, ctx, crx = multinet_plan(c, mnet)
+        dev = (rf.get("device") or "").strip() or "driver=sx"
+        for i, (p, xdl) in enumerate(mnet):
+            L += ["", "[[cells]]", f"id = {i + 1}", f'network = "red{i + 1}"', "", "[cells.cell_info]",
+                  f"main_carrier = {int(round((xdl - off - 400_000_000) / 25_000))}",
+                  f"colour_code = {int(cell['colour_code'])}",
+                  "", "[cells.soapysdr]", f"device = {_tv(dev)}", f"tx_freq = {xdl}", f"rx_freq = {xdl + dx}",
+                  f"sample_rate = {fs}", f"tx_center_freq = {ctx}", f"rx_center_freq = {crx}",
+                  f"ppm_err = {float(rf['ppm_err'])}"]
+            for k, v in (rf.get("gains") or {}).items():
+                if re.fullmatch(r"[rt]x_gain_[a-z0-9_]+", k): L.append(f"{k} = {float(v)}")
     mc = c.get("multicell") or {}
-    if mc.get("enabled") and radio_mode(c) != "both":
+    if mc.get("enabled") and radio_mode(c) != "both" and not mnet:
         for x in mc.get("cells", []):
             xdl = int(x["dl_freq_hz"]); xdx = int(x.get("duplex_hz", dx))
             L += ["", "[[cells]]", f"id = {int(x['id'])}", f"enabled = {_tv(bool(x.get('enabled', True)))}",
@@ -2615,6 +2647,8 @@ def dmr_errors(c, mode=None):
     if mode == "both":
         if not ok: e.append(f"TETRA + MMDVM a la vez necesita una Raspberry Pi 4 o 5 (esta es: {model or 'desconocida'})")
         if (c.get("multicell") or {}).get("enabled"): e.append("Con TETRA + MMDVM no se pueden usar varias celdas")
+        mc2 = c.get("multicore") or {}
+        if mc2.get("enabled") and mc2.get("mode") == "net": e.append("Con TETRA + MMDVM no se puede usar «varios cores por red»: pásalo a «por grupos»")
         if not c["rf"].get("enabled"): e.append("Activa la radio TETRA (pestaña Radio) para el modo TETRA + MMDVM")
     elif multi and len(insts) > max_channels():
         mx = max_channels()
@@ -4326,18 +4360,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200 if ok else 500, {"ok": ok, "msg": msg})
         if p == "/api/multicore":
             try:
-                mc = {"enabled": bool(body.get("enabled")),
-                      "cores": [{"profile": str(x.get("profile") or ""), "groups": str(x.get("groups") or "").strip()}
+                mc = {"enabled": bool(body.get("enabled")), "mode": "net" if body.get("mode") == "net" else "groups",
+                      "cores": [{"profile": str(x.get("profile") or ""), "groups": str(x.get("groups") or "").strip(),
+                                 "dl_mhz": str(x.get("dl_mhz") or "").strip()}
                                 for x in (body.get("cores") or [])][:6]}
             except (AttributeError, TypeError): return self._send(400, {"ok": False, "error": "datos no válidos"})
-            errs = multicore_errors(mc, self.cfg.data["profiles"]) if mc["enabled"] else []
+            errs = []
+            if mc["enabled"]:
+                errs = multinet_errors(mc, self.cfg.data) if mc["mode"] == "net" else multicore_errors(mc, self.cfg.data["profiles"])
             if mc["enabled"] and not mc["cores"]: errs.append("añade al menos un core adicional")
             if errs: return self._send(400, {"ok": False, "error": "; ".join(errs)})
             self.cfg.data["multicore"] = mc
             if self.demo: return self._send(200, {"ok": True, "msg": "demo: guardado solo en pantalla"})
             self.cfg.save(); ok, msg = render_engine_config(self.cfg)
             if ok: ok, msg = apply_engine(self.cfg)
-            S.emit("config", text="Varios cores: " + ("activado" if multicore_active(self.cfg.data) else "desactivado") + ". " + msg)
+            act = multinet_cells(self.cfg.data) or multicore_active(self.cfg.data)
+            S.emit("config", text="Varios cores: " + (("por red" if mc["mode"] == "net" else "por grupos") if act else "desactivado") + ". " + msg)
             return self._send(200 if ok else 500, {"ok": ok, "msg": msg})
         if p == "/api/services":
             sec = body.get("section"); sv = self.cfg.data["services"]
@@ -4982,9 +5020,37 @@ def brewmux_main(path):
     BrewMux(cfg).run(int(cfg.get("port") or MUX_PORT))
 
 # ---- lado del panel: config del repartidor y su servicio
+MULTINET_MAX = 2          # redes extra (portadoras) en el mismo SXceiver
+MULTINET_SPAN = 400_000   # todas las portadoras dentro de 400 kHz (Fs 600 kHz)
+
+def multinet_cells(c):
+    """Modo «por red»: [(perfil, DL en Hz)] de las redes extra, cada una en su portadora."""
+    mc = c.get("multicore") or {}
+    if not mc.get("enabled") or mc.get("mode") != "net": return []
+    if radio_mode(c) == "both" or not c["rf"].get("enabled"): return []
+    n = c["network"]; seen = {(int(n["mcc"]), int(n["mnc"]))}; out = []
+    for x in mc.get("cores") or []:
+        p = next((q for q in c.get("profiles") or [] if q["id"] == x.get("profile")), None)
+        if not p: continue
+        k = (int(p["mcc"]), int(p["mnc"]))
+        if k in seen: continue
+        try: dl = int(round(float(str(x.get("dl_mhz")).replace(",", ".")) * 1e6))
+        except (TypeError, ValueError): continue
+        seen.add(k); out.append((p, dl))
+    return out[:MULTINET_MAX]
+
+def multinet_plan(c, cells):
+    """(Fs, centro TX, centro RX) comunes a todas las portadoras."""
+    dl0 = int(c["rf"]["dl_freq_hz"]); dx = int(c["rf"]["duplex_hz"])
+    dls = [dl0] + [d for _, d in cells]
+    fs = int(c["rf"].get("sample_rate") or 0) or 600000
+    ctx = int(round((min(dls) + max(dls)) / 2 / 1000) * 1000)
+    return fs, ctx, ctx + dx
+
 def multicore_cores(c):
     """Cores adicionales válidos (perfil existente, distinto del activo y con grupos)."""
     mc = c.get("multicore") or {}
+    if mc.get("mode") == "net": return []
     if not mc.get("enabled") or not (c["network"].get("core_host") or "").strip(): return []
     act = (c["network"]["core_host"], int(c["network"].get("core_port") or 443))
     out = []
@@ -4999,6 +5065,28 @@ def multicore_cores(c):
     return out
 
 def multicore_active(c): return bool(multicore_cores(c))
+
+def multinet_errors(mc, c):
+    e = []; n = c["network"]; seen = {(int(n["mcc"]), int(n["mnc"])): "el perfil conectado"}
+    dl0 = int(c["rf"]["dl_freq_hz"]); dls = [dl0]
+    if radio_mode(c) == "both": e.append("varias redes solo va en modo TETRA (no en TETRA + MMDVM)")
+    if not c["rf"].get("enabled"): e.append("activa la radio TETRA (pestaña Radio)")
+    if (c.get("multicell") or {}).get("enabled"): e.append("desactiva antes «Varias celdas» (otros SDR)")
+    if len(mc.get("cores") or []) > MULTINET_MAX: e.append(f"como mucho {MULTINET_MAX} redes extra en el SXceiver")
+    for i, x in enumerate(mc.get("cores") or []):
+        p = next((q for q in c["profiles"] if q["id"] == x.get("profile")), None)
+        if not p: e.append(f"red {i + 1}: elige un perfil"); continue
+        k = (int(p["mcc"]), int(p["mnc"]))
+        if k in seen: e.append(f"«{p['name']}» tiene el mismo MCC/MNC ({k[0]}/{k[1]}) que {seen[k]}: cada red necesita el suyo"); continue
+        seen[k] = f"«{p['name']}»"
+        try: dl = int(round(float(str(x.get("dl_mhz")).replace(",", ".")) * 1e6))
+        except (TypeError, ValueError): e.append(f"red {i + 1}: pon la frecuencia DL en MHz"); continue
+        if (dl - dl0) % 25000: e.append(f"red {i + 1}: la frecuencia tiene que ir a pasos de 25 kHz de la principal")
+        if any(abs(dl - d) < 25000 for d in dls): e.append(f"red {i + 1}: a menos de 25 kHz de otra portadora")
+        dls.append(dl)
+    if max(dls) - min(dls) > MULTINET_SPAN:
+        e.append(f"las portadoras tienen que caber en {MULTINET_SPAN // 1000} kHz (ahora ocupan {(max(dls) - min(dls)) // 1000} kHz)")
+    return e
 
 def multicore_errors(mc, profiles):
     e = []; seen = {}

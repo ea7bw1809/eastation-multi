@@ -161,6 +161,12 @@ En **Modo y DMR → Cambiar de modo desde el walkie**, casilla **Permitir apagar
 El botón **⏻ RF KILL** de la barra de arriba corta al momento toda la emisión: para la BTS TETRA, el repartidor del SXceiver (ea-sdrhub) y los MMDVM-IQ de todos los canales. El panel, el Brew y las pasarelas siguen funcionando. Mientras está puesto, nada vuelve a emitir: ni los vigilantes, ni los cambios de modo, ni al reiniciar la Pi. Se quita con el mismo botón (o con la franja roja) y todo vuelve a arrancar como estaba.
 
 ### Varios cores a la vez (multi-core)
+Hay dos formas:
+
+**Por red (MNC)**: cada core es una red con su propio MCC/MNC y sale en otra portadora del mismo SXceiver (hasta 2 redes extra, todas dentro de 400 kHz). En el walkie se elige la red y se va a ese core con todos sus grupos, sin listas. Lo hace el propio motor (`[networks]` + `[[cells]]` en el mismo SDR). Experimental: solo en modo TETRA, Pi 4 o 5, y la potencia se reparte entre las portadoras.
+
+**Por grupos**: una sola red (la del perfil conectado) y un repartidor local que manda cada grupo a su core:
+
 En **Red y perfiles → Varios cores a la vez** la BTS TETRA se conecta a la vez a varios cores Brew. El core del perfil conectado es el principal; cada core adicional es otro perfil de conexión con su lista de grupos (por ejemplo `2140-2149, 91`).
 
 - Las llamadas de un grupo van y vienen solo por su core. Lo demás (resto de grupos, llamadas privadas y SDS) va por el principal.
