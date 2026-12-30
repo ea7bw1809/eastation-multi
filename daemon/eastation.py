@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.10"
+VERSION = "0.9.11"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1114,7 +1114,10 @@ DEFAULT_CFG = {
     "timers": {"hangtime_secs": 5, "call_timeout_secs": 120, "ul_inactivity_secs": 3,
                "periodic_registration_secs": 3600,
                "release_group_on_same_speaker_retake": False,
-               "reconnect_delay_secs": 15, "backhaul_hysteresis_secs": 3},
+               "reconnect_delay_secs": 15, "backhaul_hysteresis_secs": 3,
+               # volver a mandar altas y afiliaciones al core cada N min (TetraPack deja de pasar
+               # las llamadas de un grupo tras un rato sin ellas); 0 = no
+               "reregister_minutes": 30},
     "brew_features": {"feature_sds_enabled": True, "feature_rssi_export": True},
     "advanced": {"extra_toml": ""},
     # acceso interno al panel del motor (solo 127.0.0.1) para leer eventos y datos RF
@@ -1201,6 +1204,7 @@ RANGES = {
     ("timers", "periodic_registration_secs"): (60, 86400, True),
     ("timers", "reconnect_delay_secs"): (1, 3600, False),
     ("timers", "backhaul_hysteresis_secs"): (0, 300, True),
+    ("timers", "reregister_minutes"): (0, 600, True),
     ("cell", "colour_code"): (0, 63, True),
     ("cell", "location_area"): (1, 16383, False),
     ("cell", "home_interval"): (1, 10000, False),
@@ -1777,6 +1781,11 @@ def clean_service(sec, cur, body):
         raise ValueError("pon el servidor Asterisk y al menos un número")
     return d
 
+def _rereg(tm):
+    """reregister_minutes del motor: 0 = no; si no, entre 10 y 600."""
+    v = int(tm.get("reregister_minutes") or 0)
+    return 0 if v <= 0 else max(10, min(600, v))
+
 def build_engine_toml(cfg):
     """Genera el config.toml completo del motor (formato FlowStation/BlueStation 0.6)."""
     c = cfg.data; rf, cell, net = c["rf"], c["cell"], c["network"]
@@ -1855,7 +1864,7 @@ def build_engine_toml(cfg):
                       f"tls = {_tv(bool(n.get('core_tls', True)))}",
                       f"username = {u if u.isdigit() else _tv(u)}", f"password = {_tv(n.get('core_pass', ''))}",
                       f"reconnect_delay_secs = {int(tm['reconnect_delay_secs'])}",
-                      f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}"]
+                      f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}", f"reregister_minutes = {_rereg(tm)}"]
                 for k, v in c["brew_features"].items(): L.append(f"{k} = {_tv(bool(v))}")
     elif net.get("core_host"):
         user = str(net.get("core_user") or "")
@@ -1863,12 +1872,12 @@ def build_engine_toml(cfg):
             L += ["", "[brew]", 'host = "127.0.0.1"', f"port = {MUX_PORT}", "tls = false",
                   f"username = {user if user.isdigit() else 1}", 'password = "local"',
                   "reconnect_delay_secs = 5",
-                  f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}"]
+                  f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}", f"reregister_minutes = {_rereg(tm)}"]
         else: L += ["", "[brew]", f"host = {_tv(net['core_host'])}", f"port = {int(net['core_port'])}",
               f"tls = {_tv(bool(net.get('core_tls', True)))}",
               f"username = {user if user.isdigit() else _tv(user)}", f"password = {_tv(net.get('core_pass', ''))}",
               f"reconnect_delay_secs = {int(tm['reconnect_delay_secs'])}",
-              f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}"]
+              f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}", f"reregister_minutes = {_rereg(tm)}"]
         for k, v in c["brew_features"].items(): L.append(f"{k} = {_tv(bool(v))}")
     L += services_toml(c["services"])
     if mnet:

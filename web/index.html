@@ -1819,7 +1819,8 @@ const TM_CALL=[
  ['release_group_on_same_speaker_retake','Liberar grupo si repite el mismo','bool','Arreglo para algunos Motorola antiguos. Déjalo apagado si no tienes problemas.']];
 const TM_BREW=[
  ['reconnect_delay_secs','Espera para reconectar','s','Segundos antes de reintentar la conexión con el core si se cae.',1,3600],
- ['backhaul_hysteresis_secs','Histéresis del enlace','s','Tiempo que debe mantenerse un cambio en el enlace con el core antes de anunciarlo. 0 = inmediato.',0,300]];
+ ['backhaul_hysteresis_secs','Histéresis del enlace','s','Tiempo que debe mantenerse un cambio en el enlace con el core antes de anunciarlo. 0 = inmediato.',0,300],
+ ['reregister_minutes','Repetir altas al core','min','Cada cuántos minutos se vuelven a mandar al core las altas y grupos de los walkies (sin dar de baja a nadie y nunca durante una llamada). Evita que TetraPack deje de pasar las llamadas de un grupo tras un rato. 0 = no; de 10 a 600.',0,600]];
 const AJ_CELL=[
  ['colour_code','Colour code','num','Separa celdas vecinas en la misma frecuencia. 0–63.',0,63],
  ['location_area','Location area','num','Área de localización de esta BTS.',1,16383],
@@ -1836,7 +1837,7 @@ const AJ_HOME=[['home_text','Texto','text','Lo muestran los terminales compatibl
 const AJ_RES=[['enabled','Ajustar reselección','bool','Apagado = valores por defecto del motor.'],
  ['slow_threshold_db','Umbral lento','dB','0–30, en pasos de 2.',0,30],['fast_threshold_db','Umbral rápido','dB','',0,30],
  ['slow_hysteresis_db','Histéresis lenta','dB','',0,30],['fast_hysteresis_db','Histéresis rápida','dB','',0,30]];
-const TM_DEF={hangtime_secs:5,call_timeout_secs:120,ul_inactivity_secs:3,periodic_registration_secs:3600,release_group_on_same_speaker_retake:false,reconnect_delay_secs:15,backhaul_hysteresis_secs:3};
+const TM_DEF={hangtime_secs:5,call_timeout_secs:120,ul_inactivity_secs:3,periodic_registration_secs:3600,release_group_on_same_speaker_retake:false,reconnect_delay_secs:15,backhaul_hysteresis_secs:3,reregister_minutes:30};
 function renderTmInfo(){const c=CFG,a=(c.profiles||[]).find(x=>x.id===c.active_profile),ov=(a&&a.timers)||{};
   const names=Object.fromEntries(ALL_TM().map(d=>[d[0],d]));const ks=Object.keys(ov).filter(k=>names[k]);
   $('#tmInfo').innerHTML=`Estos valores son <b>comunes a todos los perfiles</b>. `+(ks.length?`El perfil activo <b>${esc(a.name)}</b> usa los suyos en: `+ks.map(k=>`${names[k][1]} <b>${names[k][2]==='bool'?(ov[k]?'sí':'no'):ov[k]+' '+names[k][2]}</b>`).join(' · ')+'. Se cambian en Red → editar perfil.':`El perfil activo${a?' <b>'+esc(a.name)+'</b>':''} no sobrescribe ninguno.`);
