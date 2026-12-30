@@ -160,6 +160,14 @@ En **Modo y DMR → Cambiar de modo desde el walkie**, casilla **Permitir apagar
 ### RF KILL
 El botón **⏻ RF KILL** de la barra de arriba corta al momento toda la emisión: para la BTS TETRA, el repartidor del SXceiver (ea-sdrhub) y los MMDVM-IQ de todos los canales. El panel, el Brew y las pasarelas siguen funcionando. Mientras está puesto, nada vuelve a emitir: ni los vigilantes, ni los cambios de modo, ni al reiniciar la Pi. Se quita con el mismo botón (o con la franja roja) y todo vuelve a arrancar como estaba.
 
+### Varios cores a la vez (multi-core)
+En **Red y perfiles → Varios cores a la vez** la BTS TETRA se conecta a la vez a varios cores Brew. El core del perfil conectado es el principal; cada core adicional es otro perfil de conexión con su lista de grupos (por ejemplo `2140-2149, 91`).
+
+- Las llamadas de un grupo van y vienen solo por su core. Lo demás (resto de grupos, llamadas privadas y SDS) va por el principal.
+- Las altas y bajas de los walkies se mandan a todos los cores; las afiliaciones, a cada core las de sus grupos.
+- Funciona con un repartidor local (servicio `eastation-brewmux`, en 127.0.0.1:9101): el motor se conecta a él y él a cada core. Si se cae el principal, la BTS pasa a «solo local» como con un core; si se cae uno adicional, solo se pierden sus grupos.
+- MCC, MNC y temporizadores son los del perfil conectado.
+
 ### Tema
 Arriba se elige el tema del panel: **Azul** (el de siempre), **Oscuro** (gris neutro) o **Claro**. Se guarda en cada navegador.
 

@@ -387,6 +387,10 @@ html[data-theme=light] .tagx.net{color:#9a5a00}
 html[data-theme=light] .btn.p{color:#fff}
 html[data-theme=light] .lhbar .seg button.on,html[data-theme=light] #tmH button.on{color:#fff}
 html[data-theme=light] #side .logo svg{filter:none}
+/* varios cores */
+.mxrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:end;margin-bottom:8px}
+.mxrow label{min-width:0}.mxrow select,.mxrow input{width:100%}
+@media(max-width:640px){.mxrow{grid-template-columns:minmax(0,1fr) auto}.mxrow label:nth-child(2){grid-column:1/2}}
 /* RF KILL */
 #rfBtn{cursor:pointer;font-weight:800;letter-spacing:.6px;color:var(--bad);border-color:var(--bad);background:transparent}
 #rfBtn.on{color:#fff;background:var(--bad);animation:pulse 1.2s infinite}
@@ -862,6 +866,15 @@ html[data-theme=light] #side .logo svg{filter:none}
       </div>
       <div class="btns"><button class="btn p" data-save="station">Guardar</button></div>
     </div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Varios cores a la vez</h3>
+    <p class="hint">La BTS se conecta a la vez al core del perfil conectado (el principal) y a los cores de abajo. Cada core adicional lleva sus grupos: las llamadas de esos grupos van y vienen solo por ese core. Todo lo demás (el resto de grupos, llamadas privadas y SDS) va por el principal. MCC, MNC y temporizadores son los del perfil conectado.</p>
+    <label class="sw" style="margin-top:10px"><input type="checkbox" id="mxEn"><span>Activar varios cores</span></label>
+    <div id="mxBox" style="margin-top:10px">
+      <div id="mxRows"></div>
+      <div class="btns"><button class="btn" id="mxAdd">+ Añadir core</button><button class="btn p" id="mxSave">Guardar y aplicar</button></div>
+    </div>
+    <div id="mxSt" class="svcs"></div>
   </div>
 </section>
 
@@ -1574,7 +1587,7 @@ function onEvent(ev){
 /* ---------- render ---------- */
 function render(){
   if(!ST)return;const c=CFG||ST.config;
-  const eng=ST.engine,md=MODE();rfShow(ST.rfkill);
+  const eng=ST.engine,md=MODE();rfShow(ST.rfkill);mxStatus();
   $$('.tetraOff').forEach(x=>x.hidden=md!=='dmr');
   if(md==='dmr'){$('#engTxt').textContent='Modo MMDVM';$('#engDot').className='dot ok'}
   else if(eng!=='active'&&eng!=='demo'&&!((c.rf||{}).enabled)&&!((c.multicell||{}).enabled)){$('#engTxt').textContent='Radio desactivada';$('#engDot').className='dot warn'}
@@ -1728,7 +1741,7 @@ function sys(){const s=ST.system||{};hlRender();careRender();
 setInterval(()=>{const o=$('#onair');if(o._since){const d=$('#dur');if(d)d.textContent=(Date.now()/1000-o._since).toFixed(1)+' s'}},100);
 
 /* ---------- formularios ---------- */
-function fillForms(){const c=CFG;svFill();mcFill();$('#sLat').value=c.station.lat||'';$('#sLon').value=c.station.lon||'';
+function fillForms(){const c=CFG;svFill();mcFill();mxFill();$('#sLat').value=c.station.lat||'';$('#sLon').value=c.station.lon||'';
   $('#fDl').value=mhz(c.rf.dl_freq_hz);$('#fDxi').value=c.cell.duplex_spacing??7;$('#fDx').value=(c.rf.duplex_hz/1e6).toFixed(3);$('#fOff').value=c.cell.freq_offset;
   $('#rEn').checked=!!c.rf.enabled;$('#rDev').value=c.rf.device||'';$('#rPpm').value=c.rf.ppm_err;$('#rSr').value=c.rf.sample_rate||0;
   $('#rRxa').value=c.rf.rx_antenna||'';$('#rTxa').value=c.rf.tx_antenna||'';
@@ -2006,6 +2019,7 @@ async function post(url,body){
   if(j.ok&&/config|calibration|profiles/.test(url)){CFG=null;fetchState()}if(/rfkill/.test(url))fetchState();return j.ok}
 function applyLocal(url,b){
   if(url.includes('rfkill')){ST.rfkill=!!b.on;return}
+  if(url.includes('multicore')){CFG.multicore=b;return}
   if(url.includes('profiles')){const L=CFG.profiles;
     if(url.endsWith('delete'))CFG.profiles=L.filter(p=>p.id!==b.id);
     if(url.endsWith('save')){const p={...b.profile};if(!p.id){p.id=p.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+Date.now()%1000;L.push(p)}
@@ -2148,6 +2162,26 @@ $('#mcAdd').onclick=()=>{const used=MC.map(x=>+x.id),id=[1,2,3,4,5,6,7].find(n=>
   MC.push({id,enabled:true,device:'',dl_mhz:((CFG.rf.dl_freq_hz+25000*id)/1e6).toFixed(4),duplex_mhz:(CFG.rf.duplex_hz/1e6).toFixed(3),colour_code:CFG.cell.colour_code,location_area:'',ppm_err:''});mcRows()};
 $('#mcSave').onclick=async()=>{if($('#mcEn').checked&&!confirmBox('Varias celdas es experimental. Se reiniciará la BTS. ¿Seguir?'))return;
   if(await post('api/multicell',{enabled:$('#mcEn').checked,cells:MC.map(x=>({...x,id:+x.id,colour_code:+x.colour_code||undefined,location_area:+x.location_area||0}))})){CFG=null;fetchState()}};
+
+/* ---------- varios cores ---------- */
+let MX=[];
+function mxFill(){const m=(CFG||{}).multicore||{enabled:false,cores:[]};$('#mxEn').checked=!!m.enabled;MX=(m.cores||[]).map(x=>({profile:x.profile,groups:x.groups||''}));mxRows()}
+function mxRows(){const c=CFG;if(!c)return;$('#mxBox').style.opacity=$('#mxEn').checked?1:.5;
+  const others=(c.profiles||[]).filter(p=>p.id!==c.active_profile);
+  $('#mxRows').innerHTML=MX.map((x,i)=>`<div class="mxrow"><label>Core (perfil)<select data-mx="${i}:profile"><option value="">— Elige un perfil —</option>${others.map(p=>`<option value="${esc(p.id)}" ${p.id===x.profile?'selected':''}>${esc(p.name)} · ${esc(p.core_host)}</option>`).join('')}</select></label>
+    <label>Grupos de este core<input value="${esc(x.groups)}" placeholder="2140-2149, 91" data-mx="${i}:groups"></label>
+    <button class="btn d" style="padding:6px 12px" data-mxd="${i}">✕</button></div>`).join('')||'<div class="hint">Sin cores adicionales: pulsa «Añadir core». Los cores se crean como perfiles de conexión (arriba).</div>';
+  $$('[data-mx]').forEach(e=>e.oninput=e.onchange=()=>{const [i,k]=e.dataset.mx.split(':');MX[+i][k]=e.value});
+  $$('[data-mxd]').forEach(e=>e.onclick=()=>{MX.splice(+e.dataset.mxd,1);mxRows()})}
+function mxStatus(){const m=ST&&ST.multicore,b=$('#mxSt');if(!b)return;
+  if(!m){b.innerHTML='';return}
+  b.innerHTML=(m.engine?'<span class="chip ok">BTS ⇄ repartidor</span>':'<span class="chip bad">BTS sin conectar al repartidor</span>')+
+    (m.cores||[]).map(x=>`<span class="chip ${x.up?'ok':'bad'}" title="${esc(x.error||x.host)}">${x.up?'●':'○'} ${esc(x.name)}${x.main?' (principal)':' · '+esc(x.groups)}${x.up?'':' · sin conexión'}</span>`).join('')+
+    (m.stale?'<span class="chip warn">el repartidor no responde</span>':'')}
+$('#mxEn').onchange=mxRows;
+$('#mxAdd').onclick=()=>{if(MX.length>=6){toast('Máximo 6 cores adicionales');return}MX.push({profile:'',groups:''});mxRows()};
+$('#mxSave').onclick=async()=>{if(!confirmBox('Se aplica a la BTS: puede cortar el Brew unos segundos. ¿Seguir?'))return;
+  if(await post('api/multicore',{enabled:$('#mxEn').checked,cores:MX})){CFG=null;fetchState()}};
 
 /* ---------- asistente ---------- */
 let WZ={i:0,d:null,shown:false};

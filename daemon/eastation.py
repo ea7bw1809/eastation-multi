@@ -13,11 +13,11 @@ Solo usa la librería estándar de Python (nada que instalar).
 Modo demo:  python3 eastation.py --demo --port 8080 --web ../web
 """
 import argparse, base64, hashlib, json, math, os, random, re, shutil, signal, subprocess
-import threading, time, collections
+import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.4"
+VERSION = "0.9.5"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1145,6 +1145,8 @@ DEFAULT_CFG = {
     "setup": {"done": False},
     # Varias celdas / varios SDR (experimental, apagado de inicio). Cada celda: id 1-7, su SDR y su portadora.
     "multicell": {"enabled": False, "cells": []},
+    # varios cores Brew a la vez (repartidor local): grupos de cada core adicional
+    "multicore": {"enabled": False, "cores": []},
     # Historial de quién ha hablado (Last Heard)
     "lastheard": {"keep_days": 90},
     # Actualizaciones del panel desde GitHub
@@ -1823,7 +1825,12 @@ def build_engine_toml(cfg):
     L += ["", "[security]", f"issi_whitelist = {_tv([int(x) for x in cell['issi_whitelist']])}"]
     if net.get("core_host"):
         user = str(net.get("core_user") or "")
-        L += ["", "[brew]", f"host = {_tv(net['core_host'])}", f"port = {int(net['core_port'])}",
+        if multicore_active(c):      # el motor habla con el repartidor local, que reparte los grupos entre los cores
+            L += ["", "[brew]", 'host = "127.0.0.1"', f"port = {MUX_PORT}", "tls = false",
+                  f"username = {user if user.isdigit() else 1}", 'password = "local"',
+                  "reconnect_delay_secs = 5",
+                  f"backhaul_hysteresis_secs = {int(tm['backhaul_hysteresis_secs'])}"]
+        else: L += ["", "[brew]", f"host = {_tv(net['core_host'])}", f"port = {int(net['core_port'])}",
               f"tls = {_tv(bool(net.get('core_tls', True)))}",
               f"username = {user if user.isdigit() else _tv(user)}", f"password = {_tv(net.get('core_pass', ''))}",
               f"reconnect_delay_secs = {int(tm['reconnect_delay_secs'])}",
@@ -1875,6 +1882,8 @@ def render_engine_config(cfg):
     tmp = dst + ".tmp"
     with open(tmp, "w") as f: f.write(out)
     os.chmod(tmp, 0o600); os.replace(tmp, dst)
+    try: apply_brewmux(cfg.data)
+    except Exception as e: print("repartidor Brew:", e, file=sys.stderr, flush=True)
     return True, dst
 
 BM_API = "https://api.brandmeister.network/v2/master/"
@@ -2868,6 +2877,9 @@ MODE_LOCK = threading.Lock()
 # ------------------------------------------------------------ RF KILL
 RFKILL_FLAG = "/var/lib/eastation/rfkill"
 DEMO_RFK = [False]
+DEMO_MUX = {"time": 0, "engine": True, "radios": 3, "cores": [
+    {"name": "Core principal", "host": "core.example.net", "main": True, "up": True, "since": 0, "error": "", "groups": "", "rx": 0, "tx": 0},
+    {"name": "Core 2", "host": "core2.example.net", "main": False, "up": True, "since": 0, "error": "", "groups": "2140-2149", "rx": 0, "tx": 0}]}
 
 def rfkill_on(): return os.path.exists(RFKILL_FLAG)
 
@@ -3903,6 +3915,7 @@ class Handler(BaseHTTPRequestHandler):
             snap["health"] = HL.info() if HL else None
             snap["care"] = CARE.status()
             snap["rfkill"] = DEMO_RFK[0] if self.demo else rfkill_on()
+            snap["multicore"] = (DEMO_MUX if self.demo else brewmux_status()) if multicore_active(self.cfg.data) else None
             if UPD:
                 ui = UPD.info(); snap["update"] = {"available": ui["available"], "engine": ui["engine"]["available"]}
             else: snap["update"] = None
@@ -4311,6 +4324,21 @@ class Handler(BaseHTTPRequestHandler):
             if ok: ok, msg = apply_engine(self.cfg)
             S.emit("config", text=("Varias celdas: " + ("activado" if mc["enabled"] else "desactivado") + ". " + msg))
             return self._send(200 if ok else 500, {"ok": ok, "msg": msg})
+        if p == "/api/multicore":
+            try:
+                mc = {"enabled": bool(body.get("enabled")),
+                      "cores": [{"profile": str(x.get("profile") or ""), "groups": str(x.get("groups") or "").strip()}
+                                for x in (body.get("cores") or [])][:6]}
+            except (AttributeError, TypeError): return self._send(400, {"ok": False, "error": "datos no válidos"})
+            errs = multicore_errors(mc, self.cfg.data["profiles"]) if mc["enabled"] else []
+            if mc["enabled"] and not mc["cores"]: errs.append("añade al menos un core adicional")
+            if errs: return self._send(400, {"ok": False, "error": "; ".join(errs)})
+            self.cfg.data["multicore"] = mc
+            if self.demo: return self._send(200, {"ok": True, "msg": "demo: guardado solo en pantalla"})
+            self.cfg.save(); ok, msg = render_engine_config(self.cfg)
+            if ok: ok, msg = apply_engine(self.cfg)
+            S.emit("config", text="Varios cores: " + ("activado" if multicore_active(self.cfg.data) else "desactivado") + ". " + msg)
+            return self._send(200 if ok else 500, {"ok": ok, "msg": msg})
         if p == "/api/services":
             sec = body.get("section"); sv = self.cfg.data["services"]
             if sec not in sv: return self._send(400, {"ok": False, "error": "servicio"})
@@ -4602,17 +4630,447 @@ def engine_version_env(unit):
         subprocess.run(["systemctl", "daemon-reload"], capture_output=True, timeout=30)
     except Exception as e: print("versión del motor:", e)
 
+# ------------------------------------------------------------ Multi-core Brew (repartidor)
+# El motor TETRA solo sabe hablar con un core Brew. Para estar en varios cores a la vez, el motor
+# se conecta a este repartidor (127.0.0.1:MUX_PORT) y el repartidor se conecta a cada core.
+# Cada grupo (GSSI) va a un core: los de la lista de un core adicional van a ese core; todo lo
+# demás (llamadas individuales, SDS a ISSI, grupos sin core) va al core principal.
+# Altas y bajas de los walkies van a todos los cores; las afiliaciones, a cada core sus grupos.
+MUX_PORT = 9101
+MUX_CFG = ETC + "/brewmux.json"
+MUX_STATUS = "/run/eastation/brewmux.json"
+MUX_UNIT = "eastation-brewmux.service"
+MUX_UNIT_PATH = "/etc/systemd/system/" + MUX_UNIT
+
+B_SUB, B_CALL, B_FRAME, B_ERR, B_SRV = 0xF0, 0xF1, 0xF2, 0xF3, 0xF4
+B_DEREG, B_REG, B_REREG, B_AFF, B_DEAFF = 0, 1, 2, 8, 9
+B_GROUP_TX, B_GROUP_IDLE, B_SETUP_REJECT, B_RELEASE, B_SHORT = 2, 3, 6, 10, 11
+
+def parse_groups(txt):
+    """«214, 2140-2149 91» -> [(214,214), (2140,2149), (91,91)]"""
+    out = []
+    for tok in re.split(r"[\s,;]+", str(txt or "").strip()):
+        if not tok: continue
+        m = re.fullmatch(r"(\d{1,8})(?:-(\d{1,8}))?", tok)
+        if not m: raise ValueError(f"grupo no válido: {tok}")
+        a = int(m.group(1)); b = int(m.group(2) or a)
+        if a > b: a, b = b, a
+        out.append((a, b))
+    return out
+
+def _ws_frame(op, data, mask):
+    n = len(data); h = bytes([0x80 | op]); mb = 0x80 if mask else 0
+    h += bytes([mb | n]) if n < 126 else (bytes([mb | 126]) + struct.pack(">H", n) if n < 65536 else bytes([mb | 127]) + struct.pack(">Q", n))
+    if not mask: return h + data
+    k = os.urandom(4)
+    return h + k + bytes(b ^ k[i & 3] for i, b in enumerate(data))
+
+class _WsConn:
+    """WebSocket mínimo sobre un socket ya abierto (cliente: enmascara; servidor: no)."""
+    def __init__(self, sock, client, buf=b""):
+        self.s = sock; self.client = client; self.buf = buf; self.lock = threading.Lock(); self.alive = True
+
+    def send(self, data, op=0x2):
+        with self.lock: self.s.sendall(_ws_frame(op, data, self.client))
+
+    def _need(self, n):
+        while len(self.buf) < n:
+            d = self.s.recv(65536)
+            if not d: raise ConnectionError("conexión cerrada")
+            self.buf += d
+        out, self.buf = self.buf[:n], self.buf[n:]; return out
+
+    def recv(self):
+        msg = b""
+        while True:
+            b0, b1 = self._need(2); op = b0 & 0x0F; n = b1 & 0x7F
+            if n == 126: n = struct.unpack(">H", self._need(2))[0]
+            elif n == 127: n = struct.unpack(">Q", self._need(8))[0]
+            k = self._need(4) if b1 & 0x80 else None
+            p = self._need(n)
+            if k: p = bytes(x ^ k[i & 3] for i, x in enumerate(p))
+            if op == 0x8: raise ConnectionError("cerrado por el otro lado")
+            if op == 0x9: self.send(p, 0xA); continue
+            if op == 0xA: continue
+            msg += p
+            if b0 & 0x80: return msg
+
+    def close(self):
+        self.alive = False
+        try: self.send(struct.pack(">H", 1000), 0x8)
+        except OSError: pass
+        try: self.s.close()
+        except OSError: pass
+
+def _http_head(sock):
+    data = b""
+    while b"\r\n\r\n" not in data:
+        d = sock.recv(4096)
+        if not d: break
+        data += d
+        if len(data) > 65536: break
+    head, _, rest = data.partition(b"\r\n\r\n")
+    lines = head.decode("latin-1").split("\r\n")
+    hdr = {}
+    for l in lines[1:]:
+        k, _, v = l.partition(":"); hdr.setdefault(k.strip().lower(), []).append(v.strip())
+    return lines[0], hdr, rest
+
+class MuxCore(threading.Thread):
+    """Enlace con un core Brew: se conecta como estación base y se reconecta solo."""
+    def __init__(self, mux, c, main):
+        super().__init__(daemon=True)
+        self.mux = mux; self.main = main; self.name_ = c.get("name") or c["host"]
+        self.host, self.port, self.tls = c["host"], int(c.get("port") or 443), bool(c.get("tls", True))
+        self.user, self.pw = str(c.get("user") or ""), str(c.get("password") or "")
+        self.ranges = [] if main else parse_groups(c.get("groups"))
+        self.ws = None; self.up = False; self.since = 0; self.err = ""; self.ext = None; self.ver = None
+        self.rx = self.tx = 0
+
+    def has(self, g): return any(a <= g <= b for a, b in self.ranges)
+
+    def _sock(self):
+        s = socket.create_connection((self.host, self.port), timeout=10)
+        if self.tls: s = ssl.create_default_context().wrap_socket(s, server_hostname=self.host)
+        return s
+
+    def _get(self, path, auth=None):
+        s = self._sock()
+        try:
+            req = (f"GET {path} HTTP/1.1\r\nHost: {self.host}\r\nUser-Agent: EAStation-Multi/{VERSION}\r\n"
+                   f"X-Brew-Version: 1\r\nX-Brew-Mode: Basestation\r\nConnection: close\r\n")
+            if auth: req += f"Authorization: {auth}\r\n"
+            s.sendall((req + "\r\n").encode())
+            st, hdr, body = _http_head(s)
+            n = int((hdr.get("content-length") or ["-1"])[0])
+            while (n < 0 and b"\n" not in body) or (n >= 0 and len(body) < n):
+                d = s.recv(4096)
+                if not d: break
+                body += d
+            code = int(st.split()[1]) if len(st.split()) > 1 else 0
+            return code, hdr, body.decode("utf-8", "replace")
+        finally: s.close()
+
+    def _endpoint(self):
+        code, hdr, body = self._get("/brew/")
+        if code == 401:
+            chal = next((c for c in hdr.get("www-authenticate", []) if c.lower().startswith("digest")), None)
+            if not chal: raise RuntimeError("401 sin reto Digest")
+            p = {m.group(1).lower(): m.group(2) if m.group(2) is not None else m.group(3)
+                 for m in re.finditer(r'(\w+)=(?:"([^"]*)"|([^,\s]*))', chal.split(" ", 1)[1])}
+            md5 = lambda x: hashlib.md5(x.encode()).hexdigest()
+            ha1 = md5(f"{self.user}:{p.get('realm', '')}:{self.pw}"); ha2 = md5("GET:/brew/")
+            a = f'Digest username="{self.user}", realm="{p.get("realm", "")}", nonce="{p.get("nonce", "")}", uri="/brew/"'
+            if "auth" in [q.strip() for q in p.get("qop", "").split(",")]:
+                cn = os.urandom(4).hex()
+                a += f', qop=auth, nc=00000001, cnonce="{cn}", response="{md5(f"{ha1}:{p.get("nonce", "")}:00000001:{cn}:auth:{ha2}")}"'
+            else: a += f', response="{md5(f"{ha1}:{p.get("nonce", "")}:{ha2}")}"'
+            a += ", algorithm=MD5" + (f', opaque="{p["opaque"]}"' if "opaque" in p else "")
+            code, hdr, body = self._get("/brew/", a)
+            if code in (401, 403): raise RuntimeError("usuario o contraseña rechazados" if code == 401 else "ISSI no autorizado (403)")
+        if code != 200: raise RuntimeError(f"HTTP {code}")
+        ep = body.strip().splitlines()[0].strip() if body.strip() else ""
+        if not ep.startswith("/"): raise RuntimeError("respuesta sin ruta de sesión")
+        return ep
+
+    def _connect(self):
+        ep = self._endpoint()
+        s = self._sock(); key = base64.b64encode(os.urandom(16)).decode()
+        s.sendall((f"GET {ep} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\nUser-Agent: EAStation-Multi/{VERSION}\r\n"
+                   f"Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+                   f"Sec-WebSocket-Protocol: brew\r\n\r\n").encode())
+        st, hdr, rest = _http_head(s)
+        if " 101" not in st: s.close(); raise RuntimeError("WebSocket: " + st[:60])
+        self.ver = (hdr.get("x-brew-version") or [None])[0]
+        self.ext = [x.strip() for x in ",".join(hdr.get("x-brew-extensions") or []).split(",") if x.strip()]
+        s.settimeout(40)
+        return _WsConn(s, True, rest)
+
+    def send(self, data):
+        ws = self.ws
+        if not (ws and self.up): return False
+        try: ws.send(data); self.tx += 1; return True
+        except OSError: return False
+
+    def run(self):
+        delay = 2
+        while True:
+            try:
+                ws = self._connect(); self.ws = ws; self.up = True; self.since = time.time(); self.err = ""; delay = 2
+                print(f"repartidor Brew: conectado a {self.name_} ({self.host}:{self.port})", flush=True)
+                self.mux.core_up(self)
+                threading.Thread(target=self._ping, args=(ws,), daemon=True).start()
+                while True:
+                    m = ws.recv(); self.rx += 1; self.mux.from_core(self, m)
+            except Exception as e:
+                self.err = str(e)[:160]
+                if self.up: print(f"repartidor Brew: {self.name_} desconectado: {self.err}", flush=True)
+            was = self.up; self.up = False
+            if self.ws: self.ws.close()
+            self.ws = None
+            if was: self.mux.core_down(self)
+            time.sleep(delay); delay = min(delay * 2, 30)
+
+    def _ping(self, ws):
+        while ws.alive and self.ws is ws:
+            time.sleep(10)
+            try: ws.send(struct.pack(">I", int(time.time())), 0x9)
+            except OSError: return
+
+class BrewMux:
+    def __init__(self, cfg):
+        self.cores = [MuxCore(self, cfg["main"], True)] + [MuxCore(self, x, False) for x in cfg.get("extra") or []]
+        self.main = self.cores[0]; self.lock = threading.Lock()
+        self.reg = set(); self.aff = {}; self.calls = {}; self.drop = {}
+        self.eng = None; self.eng_since = 0; self.main_down = None
+
+    def core_for(self, g):
+        for c in self.cores[1:]:
+            if c.has(g): return c
+        return self.main
+
+    # ---- estado de los walkies, para repetirlo a un core que se (re)conecta
+    def core_up(self, core):
+        with self.lock: reg = list(self.reg); aff = {k: set(v) for k, v in self.aff.items()}
+        now = time.time(); sec, ns = int(now), int((now % 1) * 1e9)
+        for issi in reg:
+            core.send(struct.pack("<BBIQI", B_SUB, B_REG, issi, sec, ns))
+            gs = [g for g in sorted(aff.get(issi, ())) if self.core_for(g) is core]
+            if gs: core.send(struct.pack("<BBIQI", B_SUB, B_AFF, issi, sec, ns) + b"".join(struct.pack("<I", g) for g in gs))
+        if core is self.main: self.main_down = None
+
+    def core_down(self, core):
+        if core is self.main: self.main_down = time.time()
+
+    def _note(self, cid, core):
+        self.calls[cid] = (core, time.time())
+        if len(self.calls) > 2000:
+            old = time.time() - 900
+            self.calls = {k: v for k, v in self.calls.items() if v[1] > old}
+
+    # ---- del motor a los cores
+    def from_engine(self, m):
+        if len(m) < 2: return
+        c, t = m[0], m[1]
+        if c == B_SUB and len(m) >= 18:
+            issi = struct.unpack_from("<I", m, 2)[0]
+            if t in (B_AFF, B_DEAFF):
+                gs = [x[0] for x in struct.iter_unpack("<I", m[18:18 + (len(m) - 18) // 4 * 4])]
+                with self.lock:
+                    s = self.aff.setdefault(issi, set())
+                    if t == B_AFF: s.update(gs)
+                    else: s.difference_update(gs)
+                per = {}
+                for g in gs: per.setdefault(self.core_for(g), []).append(g)
+                for core, lst in per.items(): core.send(m[:18] + b"".join(struct.pack("<I", g) for g in lst))
+                return
+            with self.lock:
+                if t in (B_REG, B_REREG): self.reg.add(issi)
+                elif t == B_DEREG: self.reg.discard(issi); self.aff.pop(issi, None)
+            for core in self.cores: core.send(m)
+            return
+        if c in (B_CALL, B_FRAME) and len(m) >= 18:
+            cid = bytes(m[2:18]); known = self.calls.get(cid)
+            if known: core = known[0]
+            elif c == B_CALL and t in (B_GROUP_TX, B_SHORT) and len(m) >= 26:
+                core = self.core_for(struct.unpack_from("<I", m, 22)[0])
+            else: core = self.main
+            self._note(cid, core); core.send(m)
+            return
+        if c == B_SRV:                       # información de la BTS, RSSI…: a todos
+            for core in self.cores: core.send(m)
+            return
+        self.main.send(m)
+
+    # ---- de los cores al motor
+    def from_core(self, core, m):
+        if len(m) >= 18 and m[0] in (B_CALL, B_FRAME):
+            cid = bytes(m[2:18])
+            if cid in self.drop: return
+            if m[0] == B_CALL and m[1] == B_GROUP_TX and len(m) >= 26:
+                g = struct.unpack_from("<I", m, 22)[0]
+                if self.core_for(g) is not core:      # ese grupo es de otro core: no se mezcla
+                    self.drop[cid] = time.time()
+                    if len(self.drop) > 500: self.drop = dict(list(self.drop.items())[-200:])
+                    return
+            if cid not in self.calls: self._note(cid, core)
+        eng = self.eng
+        if eng:
+            try: eng.send(m)
+            except OSError: pass
+
+    def engine_gone(self):
+        """El motor se ha ido: los walkies dejan de estar en esta BTS para todos los cores."""
+        with self.lock: reg = list(self.reg); self.reg.clear(); self.aff.clear()
+        now = time.time()
+        for issi in reg:
+            for core in self.cores: core.send(struct.pack("<BBIQI", B_SUB, B_DEREG, issi, int(now), int((now % 1) * 1e9)))
+        self.calls.clear()
+
+    def extensions(self):
+        sets = [set(c.ext) for c in self.cores if c.ext is not None]
+        return sorted(set.intersection(*sets)) if sets else []
+
+    # ---- servidor para el motor
+    def serve_engine(self, sock):
+        try:
+            sock.settimeout(30)
+            st, hdr, rest = _http_head(sock)
+            if not st.startswith("GET "): sock.close(); return
+            if "websocket" not in ",".join(hdr.get("upgrade") or []).lower():
+                body = "/brew/" + uuid.uuid4().hex + "\n"
+                sock.sendall((f"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\n"
+                              f"Connection: close\r\n\r\n{body}").encode()); sock.close(); return
+            if not self.main.up:
+                sock.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); sock.close(); return
+            key = (hdr.get("sec-websocket-key") or [""])[0]
+            acc = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+            h = (f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                 f"Sec-WebSocket-Accept: {acc}\r\n")
+            if "brew" in ",".join(hdr.get("sec-websocket-protocol") or []): h += "Sec-WebSocket-Protocol: brew\r\n"
+            if self.main.ver: h += f"X-Brew-Version: {self.main.ver}\r\n"
+            ex = self.extensions()
+            if ex: h += "X-Brew-Extensions: " + ", ".join(ex) + "\r\n"
+            sock.sendall((h + "\r\n").encode())
+            ws = _WsConn(sock, False, rest); sock.settimeout(45)
+            old = self.eng; self.eng = ws; self.eng_since = time.time()
+            if old: old.close()
+            print("repartidor Brew: motor TETRA conectado", flush=True)
+            while ws.alive:
+                self.from_engine(ws.recv())
+        except Exception as e:
+            print("repartidor Brew: motor desconectado:", str(e)[:120], flush=True)
+        finally:
+            try: sock.close()
+            except OSError: pass
+            if self.eng is locals().get("ws"):
+                self.eng = None; self.engine_gone()
+
+    def status(self):
+        return {"time": int(time.time()), "engine": bool(self.eng), "engine_since": int(self.eng_since) if self.eng else 0,
+                "radios": len(self.reg),
+                "cores": [{"name": c.name_, "host": c.host, "main": c.main, "up": c.up, "since": int(c.since) if c.up else 0,
+                           "error": "" if c.up else c.err, "groups": ", ".join(f"{a}" if a == b else f"{a}-{b}" for a, b in c.ranges),
+                           "rx": c.rx, "tx": c.tx} for c in self.cores]}
+
+    def run(self, port=MUX_PORT):
+        for c in self.cores: c.start()
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", port)); srv.listen(4)
+        threading.Thread(target=self._status_loop, daemon=True).start()
+        print(f"repartidor Brew en 127.0.0.1:{port} · {len(self.cores)} cores", flush=True)
+        while True:
+            s, _ = srv.accept()
+            threading.Thread(target=self.serve_engine, args=(s,), daemon=True).start()
+
+    def _status_loop(self):
+        while True:
+            # sin core principal no hay red: el motor pasa a «solo local» (site trunking) como con un core
+            if self.eng and self.main_down and time.time() - self.main_down > 10:
+                e = self.eng; self.eng = None; e.close(); self.engine_gone()
+            try:
+                os.makedirs(os.path.dirname(MUX_STATUS), exist_ok=True)
+                tmp = MUX_STATUS + ".tmp"
+                with open(tmp, "w") as f: json.dump(self.status(), f)
+                os.replace(tmp, MUX_STATUS)
+            except OSError: pass
+            time.sleep(3)
+
+def brewmux_main(path):
+    with open(path) as f: cfg = json.load(f)
+    BrewMux(cfg).run(int(cfg.get("port") or MUX_PORT))
+
+# ---- lado del panel: config del repartidor y su servicio
+def multicore_cores(c):
+    """Cores adicionales válidos (perfil existente, distinto del activo y con grupos)."""
+    mc = c.get("multicore") or {}
+    if not mc.get("enabled") or not (c["network"].get("core_host") or "").strip(): return []
+    act = (c["network"]["core_host"], int(c["network"].get("core_port") or 443))
+    out = []
+    for x in mc.get("cores") or []:
+        p = next((q for q in c.get("profiles") or [] if q["id"] == x.get("profile")), None)
+        if not p or not (p.get("core_host") or "").strip(): continue
+        if (p["core_host"], int(p.get("core_port") or 443)) == act: continue
+        try:
+            if not parse_groups(x.get("groups")): continue
+        except ValueError: continue
+        out.append((p, str(x.get("groups") or "")))
+    return out
+
+def multicore_active(c): return bool(multicore_cores(c))
+
+def multicore_errors(mc, profiles):
+    e = []; seen = {}
+    for i, x in enumerate(mc.get("cores") or []):
+        if not any(p["id"] == x.get("profile") for p in profiles): e.append(f"core {i + 1}: elige un perfil"); continue
+        try: rs = parse_groups(x.get("groups"))
+        except ValueError as er: e.append(f"core {i + 1}: {er}"); continue
+        if not rs: e.append(f"core {i + 1}: pon al menos un grupo")
+        for a, b in rs:
+            for (a2, b2), j in seen.items():
+                if a <= b2 and a2 <= b: e.append(f"los grupos {a}-{b} están en dos cores ({j} y {i + 1})")
+            seen[(a, b)] = i + 1
+    return e
+
+def ensure_brewmux_unit():
+    txt = ("[Unit]\nDescription=EA Station - repartidor Brew (varios cores)\nAfter=network-online.target\n"
+           "Wants=network-online.target\n\n[Service]\nExecStart=/usr/bin/python3 /opt/eastation/daemon/eastation.py "
+           f"--brewmux {MUX_CFG}\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n")
+    try:
+        with open(MUX_UNIT_PATH) as f:
+            if f.read() == txt: return
+    except OSError: pass
+    with open(MUX_UNIT_PATH, "w") as f: f.write(txt)
+    _run(["systemctl", "daemon-reload"], 30)
+
+def apply_brewmux(c):
+    """Escribe la config del repartidor y lo arranca, o lo para si no hace falta."""
+    cores = multicore_cores(c)
+    if not cores:
+        if os.path.exists(MUX_UNIT_PATH):
+            _run(["systemctl", "disable", "--now", MUX_UNIT], 30)
+        return
+    n = c["network"]
+    data = {"port": MUX_PORT,
+            "main": {"name": next((p["name"] for p in c.get("profiles") or [] if p.get("core_host") == n["core_host"]), n["core_host"]),
+                     "host": n["core_host"], "port": int(n["core_port"]), "tls": bool(n.get("core_tls", True)),
+                     "user": str(n.get("core_user") or ""), "password": n.get("core_pass", "")},
+            "extra": [{"name": p["name"], "host": p["core_host"], "port": int(p["core_port"]), "tls": bool(p.get("core_tls", True)),
+                       "user": str(p.get("core_user") or ""), "password": p.get("core_pass", ""), "groups": g} for p, g in cores]}
+    txt = json.dumps(data, indent=1)
+    try:
+        with open(MUX_CFG) as f: same = f.read() == txt
+    except OSError: same = False
+    if not same:
+        os.makedirs(os.path.dirname(MUX_CFG), exist_ok=True)
+        tmp = MUX_CFG + ".tmp"
+        with open(tmp, "w") as f: f.write(txt)
+        os.chmod(tmp, 0o600); os.replace(tmp, MUX_CFG)
+    ensure_brewmux_unit()
+    _run(["systemctl", "enable", MUX_UNIT], 30)
+    _run(["systemctl", "restart" if not same else "start", MUX_UNIT], 30)
+
+def brewmux_status():
+    try:
+        with open(MUX_STATUS) as f: st = json.load(f)
+        if time.time() - st.get("time", 0) > 20: st["stale"] = True
+        return st
+    except Exception: return None
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--etc", default=ETC)
     ap.add_argument("--web", default="/opt/eastation/web")
     ap.add_argument("--port", type=int, default=80)
     ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--brewmux", metavar="JSON", help="hacer de repartidor Brew (varios cores) con esa config")
     ap.add_argument("--data", default="/var/lib/eastation", help="datos (base de datos DMR ID)")
     ap.add_argument("--setup-sistema", action="store_true",
                     help="instalador: límite de logs, watchdog y log2ram, y salir")
     ap.add_argument("--sin-log2ram", action="store_true")
     a = ap.parse_args()
+    if a.brewmux: return brewmux_main(a.brewmux)
     if a.setup_sistema: return setup_system(log2ram=not a.sin_log2ram)
     cfg = Config(a.etc)
     Handler.cfg, Handler.web, Handler.demo = cfg, a.web, a.demo
