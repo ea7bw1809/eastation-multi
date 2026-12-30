@@ -402,6 +402,7 @@ html[data-theme=light] .tagx.net{color:#9a5a00}
 html[data-theme=light] .btn.p{color:#fff}
 html[data-theme=light] .lhbar .seg button.on,html[data-theme=light] #tmH button.on{color:#fff}
 html[data-theme=light] #side .logo svg{filter:none}
+.actleg{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--mut)}.actleg .lg{display:inline-flex;align-items:center;gap:5px}.actleg i{width:10px;height:3px;border-radius:2px;display:inline-block}.actleg b{color:var(--tx)}
 /* diagnóstico */
 .dgrow{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)}
 .dgi{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex:none;background:var(--card2);color:var(--dim)}
@@ -512,7 +513,7 @@ html[data-theme=light] #side .logo svg{filter:none}
   </div>
   <div class="grid g2" style="margin-top:14px">
     <div class="card onair" id="onair"><div class="idle">Canal libre · esperando tráfico</div></div>
-    <div class="card"><h3>Actividad <span class="r hint">últimos 60 min</span></h3><svg class="spark" id="spark" preserveAspectRatio="none"></svg>
+    <div class="card"><h3>Actividad <span class="r hint">últimos 60 min</span></h3><svg class="spark" id="spark" preserveAspectRatio="none"></svg><div class="actleg" id="actLeg"></div>
       <div class="tgs" id="tgList" style="margin-top:10px"></div></div>
   </div>
   <div class="card" style="margin-top:14px"><h3>Timeslots <span class="r hint" id="mainCarrier"></span></h3><div class="ts" id="ts"></div><div class="dmrts" id="tsDmr" hidden></div></div>
@@ -1729,10 +1730,14 @@ function homeLh(){
     <div class="time">${on?'<span class="tagx air">EN EL AIRE</span>':fmtWhen(r.start)}</div></div>`;
   $('#lhShort').innerHTML=live.map(s=>row(s,true)).join('')+LHH.slice(0,8-live.length).map(r=>row(r)).join('')||'<div class="hint">Todavía no ha hablado nadie</div>'}
 $('#evFilter').onchange=renderEvFull;
-function spark(){const a=ST.activity,W=600,H=90,mx=Math.max(3,...a),st=W/(a.length-1);
-  const pts=a.map((v,i)=>[i*st,H-6-(v/mx)*(H-14)]);const d='M'+pts.map(p=>p.map(x=>x.toFixed(1)).join(',')).join(' L');
+function spark(){const a=ST.activity,W=600,H=90,st=W/(a.length-1),an=ST.activity_net||{},nets=Object.keys(an).filter(k=>an[k].some(v=>v));
+  const XC=['#c79bff','#ff7a90','#ffd35e','#7ee0ff','#9cf07a'];let xi=0;const col=n=>netCol(n)||XC[(xi++)%XC.length];
+  const multi=nets.length>=2,mx=Math.max(3,...a),line=arr=>'M'+arr.map((v,i)=>(i*st).toFixed(1)+','+(H-6-(v/mx)*(H-14)).toFixed(1)).join(' L');
   $('#spark').setAttribute('viewBox',`0 0 ${W} ${H}`);
-  $('#spark').innerHTML=`<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3cc8ff" stop-opacity=".35"/><stop offset="1" stop-color="#3cc8ff" stop-opacity="0"/></linearGradient></defs><path d="${d} L${W},${H} L0,${H}Z" fill="url(#sg)"/><path d="${d}" fill="none" stroke="#3cc8ff" stroke-width="2" vector-effect="non-scaling-stroke"/>`}
+  if(!multi){const d=line(a);$('#spark').innerHTML=`<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3cc8ff" stop-opacity=".35"/><stop offset="1" stop-color="#3cc8ff" stop-opacity="0"/></linearGradient></defs><path d="${d} L${W},${H} L0,${H}Z" fill="url(#sg)"/><path d="${d}" fill="none" stroke="#3cc8ff" stroke-width="2" vector-effect="non-scaling-stroke"/>`;$('#actLeg').innerHTML='';return}
+  const cs=nets.map(n=>[n,col(n)]);
+  $('#spark').innerHTML=`<path d="${line(a)} L${W},${H} L0,${H}Z" fill="rgba(127,127,127,.10)"/>`+cs.map(([n,c],i)=>`<path d="${line(an[n])}" fill="none" stroke="${c}" stroke-width="${Math.max(1.5,4.5-i*1.5)}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('');
+  $('#actLeg').innerHTML=cs.map(([n,c])=>`<span class="lg"><i style="background:${c}"></i>${esc(n)} <b>${an[n].reduce((x,y)=>x+y,0)}</b></span>`).join('')+`<span class="lg"><i style="background:rgba(127,127,127,.35)"></i>Total <b>${a.reduce((x,y)=>x+y,0)}</b></span>`}
 function meter(id,v,max,txt,hotAt){const el=$(id);if(v==null){el.querySelector('i').style.width='0';return}
   el.querySelector('i').style.width=Math.min(100,v/max*100)+'%';el.classList.toggle('hot',v>=hotAt)}
 function hlRender(){const h=ST.health,ch=$('#hlChip');

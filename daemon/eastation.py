@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.13"
+VERSION = "0.9.14"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1223,6 +1223,7 @@ class State:
         self.events = collections.deque(maxlen=300)
         self.rawlog = collections.deque(maxlen=400)
         self.activity = collections.deque([0] * 60, maxlen=60)  # llamadas/min
+        self.activity_net = {}                                   # lo mismo por red (doble red, canales DMR)
         self.started = time.time()
         self.calls_today = 0
         self.sds_today = 0
@@ -1251,7 +1252,7 @@ class State:
                              "ts": ts if ts is not None else (key if isinstance(key, int) else 0),
                              "chan": key if isinstance(key, str) and key not in ("ysf", "nxdn") else None, **{k: inf[k] for k in self.PUBLIC if k in inf}}
             seg = dict(self.dmr[key])
-            self.calls_today += 1; self.activity[-1] += 1
+            self.calls_today += 1; self.activity[-1] += 1; self._act_net(seg.get("net"))
         if old and LH: LH.add(old, now)
         self.emit("call_start", issi=str(src), callsign=inf["callsign"], gssi=seg["gssi"], ts=seg["ts"], source=source, mode=mode)
 
@@ -1372,6 +1373,16 @@ class State:
         if TDB and snap: TDB.save(snap)
         self.emit("deregister", issi=str(issi), callsign=self.who(issi)[0])
 
+    def _act_net(self, net):
+        """Cuenta la llamada en la gráfica de su red (con el lock ya cogido)."""
+        net = str(net or "").strip()[:24]
+        if not net: return
+        d = self.activity_net.get(net)
+        if d is None:
+            if len(self.activity_net) >= 8: return
+            d = self.activity_net[net] = collections.deque([0] * 60, maxlen=60)
+        d[-1] += 1
+
     def set_carriers(self, n):
         """Huecos de timeslot para n portadoras: claves 1-4 (principal), 5-8 (segunda), 9-12…; 1, 5, 9 = MCCH."""
         with self.lock:
@@ -1387,7 +1398,7 @@ class State:
                                   "gssi": str(gssi or "?"), "since": time.time(), "source": source, "net": net or "",
                                   **{k: inf[k] for k in self.PUBLIC if k in inf}}
             self.calls_today += 1
-            self.activity[-1] += 1
+            self.activity[-1] += 1; self._act_net(net)
             if issi and str(issi) in self.terminals:
                 self.terminals[str(issi)]["last"] = time.time()
             old = self.segs.pop(ts, None)
@@ -1425,6 +1436,7 @@ class State:
                     # la voz va al Last Heard; aquí el registro de la estación (altas, SDS, avisos, sistema)
                     "events": [e for e in self.events if e["kind"] not in ("call_start", "call_end", "speaker")][:120],
                     "activity": list(self.activity), "uptime": now - self.started,
+                    "activity_net": {k: list(v) for k, v in self.activity_net.items()},
                     "calls_today": self.calls_today, "sds_today": self.sds_today,
                     "dmr": {k: (dict(v) if v else None) for k, v in self.dmr.items()}}
 
@@ -2230,7 +2242,11 @@ def follow_journal(unit, parser):
 def activity_ticker():
     while True:
         time.sleep(60)
-        with S.lock: S.activity.append(0)
+        with S.lock:
+            S.activity.append(0)
+            for k in list(S.activity_net):
+                S.activity_net[k].append(0)
+                if not any(S.activity_net[k]): del S.activity_net[k]     # una hora sin llamadas: fuera
 
 # ------------------------------------------------------------------ Wi-Fi
 def _nm_split(line):
