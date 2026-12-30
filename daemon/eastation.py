@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.14"
+VERSION = "0.9.15"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1097,7 +1097,9 @@ DEFAULT_CFG = {
     # [phy_io] + [phy_io.soapysdr]
     "rf": {"enabled": False, "device": "driver=sx", "dl_freq_hz": 438000000, "duplex_hz": -10000000,
            "ppm_err": 0.0, "sample_rate": 0, "rx_antenna": "", "tx_antenna": "",
-           "gains": {}},
+           "gains": {},
+           # reiniciar el motor si el SDR se queda dando RxReadError (pasa con la Pluto)
+           "rx_watchdog": True},
     # [cell_info]
     "cell": {"freq_band": 4, "duplex_spacing": 7, "freq_offset": 0, "location_area": 2, "late_entry_supported": True,
              "colour_code": 1, "timezone": "Europe/Madrid", "local_ssi_ranges": [[0, 90]],
@@ -1686,6 +1688,8 @@ def multicell_errors(c):
 
 def validate(c):
     errs = multicell_errors(c)
+    if is_pluto(c) and radio_mode(c) != "tetra" and c["rf"].get("enabled"):
+        errs.append("La Pluto solo va en modo TETRA: los modos DMR/YSF/NXDN usan el repartidor del SXceiver")
     for p in c.get("profiles", []):
         for k, v in (p.get("timers") or {}).items():
             if ("timers", k) in RANGES:
@@ -1829,7 +1833,7 @@ def build_engine_toml(cfg):
         for k in ("device", "rx_antenna", "tx_antenna"):
             if str(rf.get(k) or "").strip(): L.append(f"{k} = {_tv(rf[k].strip())}")
     for k, v in (rf.get("gains") or {}).items():
-        if re.fullmatch(r"[rt]x_gain_[a-z0-9_]+", k): L.append(f"{k} = {float(v)}")
+        if re.fullmatch(r"[rt]x_gain_[A-Za-z0-9_]+", k): L.append(f"{k} = {float(v)}")
     L += ["", "[net_info]", f"mcc = {int(net['mcc'])}", f"mnc = {int(net['mnc'])}", "",
           "[cell_info]", f"freq_band = {int(cell['freq_band'])}", f"main_carrier = {main_carrier}"]
     idx = DUPLEX_400.get(abs(dx))
@@ -1907,7 +1911,7 @@ def build_engine_toml(cfg):
                   f"sample_rate = {fs}", f"tx_center_freq = {ctx}", f"rx_center_freq = {crx}",
                   f"ppm_err = {float(rf['ppm_err'])}"]
             for k, v in (rf.get("gains") or {}).items():
-                if re.fullmatch(r"[rt]x_gain_[a-z0-9_]+", k): L.append(f"{k} = {float(v)}")
+                if re.fullmatch(r"[rt]x_gain_[A-Za-z0-9_]+", k): L.append(f"{k} = {float(v)}")
     mc = c.get("multicell") or {}
     if mc.get("enabled") and radio_mode(c) != "both" and not mnet:
         for x in mc.get("cells", []):
@@ -2212,6 +2216,7 @@ class LogParser:
 
     def feed(self, line):
         S.rawlog.append(line)
+        if RXWD: RXWD.feed(line)
         if S.link_ok: return            # el enlace con el motor ya da los eventos exactos
         for rx, action in self.rules:
             m = rx.search(line)
@@ -4006,6 +4011,8 @@ class Handler(BaseHTTPRequestHandler):
             snap["care"] = CARE.status()
             snap["rfkill"] = DEMO_RFK[0] if self.demo else rfkill_on()
             snap["pa_temp"] = PAT.status() if PAT else None
+            snap["pluto"] = ({"installed": True, "busy": False, "msg": "", "log": []} if self.demo else PLUTO_INST.status()) if is_pluto(self.cfg.data) or PLUTO_INST.busy or PLUTO_INST.msg else None
+            snap["rx_restarts"] = RXWD.restarts if RXWD else 0
             snap["carriers"] = multinet_carriers(self.cfg.data)
             S.set_carriers(len(snap["carriers"]) or 1); snap["timeslots"] = dict(S.timeslots)
             snap["multicore"] = (DEMO_MUX if self.demo else brewmux_status()) if multicore_active(self.cfg.data) else None
@@ -4690,6 +4697,10 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/reboot":
             if not self.demo: subprocess.Popen(["systemctl", "reboot"])
             return self._send(200, {"ok": True})
+        if p == "/api/pluto/install":
+            if self.demo: return self._send(200, {"ok": True, "msg": "demo: no se instala nada"})
+            ok, msg = PLUTO_INST.start()
+            return self._send(200 if ok else 409, {"ok": ok, "msg": msg})
         if p == "/api/diag":
             if self.demo:
                 return self._send(200, {"ok": True, "checks": [
@@ -5415,6 +5426,15 @@ def net_diagnose(c):
         t0 = time.time(); socket.getaddrinfo("github.com", 443)
         add("DNS", True, f"github.com resuelto en {(time.time() - t0) * 1000:.0f} ms")
     except OSError as e: add("DNS", False, "no resuelve nombres: " + str(e)[:60])
+    # la Pluto va por USB en red (RNDIS): tiene que responder su servidor IIO
+    if is_pluto(c):
+        h = pluto_uri_host(c)
+        if not pluto_driver_installed(): add("Pluto · driver", False, "falta el driver SoapyPlutoSDR: Radio → Instalar driver Pluto")
+        if h:
+            try:
+                t0 = time.time(); socket.create_connection((h, 30431), timeout=4).close()
+                add("Pluto", True, f"{h} responde (IIO) en {(time.time() - t0) * 1000:.0f} ms")
+            except OSError as e: add("Pluto", False, f"{h} no responde ({str(e)[:50]}): ¿cable en el puerto SLAVE y USB 2.0 (negro)?")
     # cores (sin iniciar sesión: solo se comprueba que el servidor Brew responde)
     cores = [("Core conectado", c["network"])]
     for p, _ in multinet_cells(c): cores.append((p["name"], p))
@@ -5445,6 +5465,81 @@ def net_diagnose(c):
     add("Enlace Brew del motor", bool(S.brew) if S.brew is not None else None, "conectado" if S.brew else "sin enlace")
     if rfkill_on(): add("RF KILL", False, "la emisión está cortada: " + rfkill_reason().strip())
     return out
+
+# ------------------------------------------------------------ Pluto (ADALM-Pluto / Pluto+ / Nano)
+# Guía de George YO8TNC (github.com/Yo8tnc/Pluto-Nano-TETRA-BS): firmware con marcas de tiempo,
+# driver SoapyPlutoSDR rama sdr_gadget_timestamping y conexión por USB en red (RNDIS, 192.168.2.1).
+PLUTO_DEVICE = "driver=plutosdr,uri=ip:192.168.2.1,direct=1,timestamp_every=1024"
+PLUTO_REPO = "https://github.com/pgreenland/SoapyPlutoSDR"
+PLUTO_BRANCH = "sdr_gadget_timestamping"
+
+def is_pluto(c): return "plutosdr" in str((c.get("rf") or {}).get("device") or "").lower()
+
+def pluto_uri_host(c):
+    m = re.search(r"uri=ip:([^,\s]+)", str((c.get("rf") or {}).get("device") or ""))
+    return m.group(1) if m else None
+
+def pluto_driver_installed():
+    for d in ("/usr/local/lib/SoapySDR", "/usr/lib/aarch64-linux-gnu/SoapySDR", "/usr/lib/SoapySDR"):
+        for root, _, files in os.walk(d):
+            if any(f.startswith("libPlutoSDRSupport") for f in files): return True
+    return False
+
+class PlutoInstaller:
+    """Compila e instala el driver SoapyPlutoSDR con marcas de tiempo (en segundo plano)."""
+    def __init__(self): self.busy = False; self.msg = ""; self.log = collections.deque(maxlen=60)
+
+    def status(self): return {"busy": self.busy, "msg": self.msg, "installed": pluto_driver_installed(), "log": list(self.log)[-12:]}
+
+    def start(self):
+        if self.busy: return False, "ya se está instalando"
+        def step(cmd, t=900):
+            self.log.append("$ " + " ".join(cmd))
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=t)
+            for l in (r.stdout + r.stderr).strip().splitlines()[-4:]: self.log.append(l[:160])
+            if r.returncode: raise RuntimeError(f"falló: {' '.join(cmd[:3])}")
+        def job():
+            self.busy = True; self.msg = "instalando paquetes…"
+            src = "/opt/eastation/src/SoapyPlutoSDR"
+            try:
+                step(["apt-get", "install", "-y", "git", "cmake", "g++", "libsoapysdr-dev", "libiio-dev", "libad9361-dev"])
+                self.msg = "descargando el driver…"
+                shutil.rmtree(src, ignore_errors=True); os.makedirs(os.path.dirname(src), exist_ok=True)
+                step(["git", "clone", "--depth", "1", "-b", PLUTO_BRANCH, PLUTO_REPO, src], 300)
+                self.msg = "compilando (unos minutos)…"
+                os.makedirs(src + "/build", exist_ok=True)
+                step(["cmake", "-S", src, "-B", src + "/build"])
+                step(["make", "-C", src + "/build", "-j4"], 1800)
+                self.msg = "instalando…"
+                step(["make", "-C", src + "/build", "install"]); step(["ldconfig"], 60)
+                self.msg = "Driver Pluto instalado. Conecta la Pluto por el puerto USB «SLAVE» y pulsa Buscar SDR."
+            except Exception as e: self.msg = "No se pudo instalar el driver Pluto: " + str(e)[:160]
+            finally:
+                self.busy = False; S.emit("config", text=self.msg)
+        threading.Thread(target=job, daemon=True).start()
+        return True, "Instalando el driver Pluto en segundo plano (necesita Internet, tarda unos minutos)"
+
+PLUTO_INST = PlutoInstaller()
+
+class RxErrorWatchdog:
+    """La Pluto, tras unas horas, puede quedarse dando RxReadError / RX Timeout cada pocos segundos.
+    Si hay 5 o más en un minuto, reinicia el motor (como mucho una vez cada 3 minutos)."""
+    LIMIT, WINDOW, GAP = 5, 60, 180
+
+    def __init__(self, cfg): self.cfg = cfg; self.hits = collections.deque(maxlen=50); self.last = 0; self.restarts = 0
+
+    def feed(self, line):
+        if "RxReadError" not in line and "recoverable RX Timeout" not in line: return
+        now = time.time(); self.hits.append(now)
+        c = self.cfg.data
+        if not (c["rf"].get("rx_watchdog", True)) or rfkill_on() or now - self.last < self.GAP: return
+        if sum(1 for t in self.hits if now - t <= self.WINDOW) < self.LIMIT: return
+        self.last = now; self.restarts += 1; self.hits.clear()
+        print("vigilante RX: demasiados RxReadError, se reinicia el motor", flush=True)
+        S.emit("alert", level="warn", what="rxwd", text="El SDR dejó de recibir (RxReadError): motor reiniciado")
+        threading.Thread(target=lambda: _systemctl("restart", c["engine"]["unit"]), daemon=True).start()
+
+RXWD = None
 
 def main():
     ap = argparse.ArgumentParser()
@@ -5483,8 +5578,9 @@ def main():
                 S.emit("config", text="No se pudo montar el modo al arrancar: " + str(e)[:200])
         threading.Thread(target=boot_apply, daemon=True).start()
     if not a.demo: threading.Thread(target=MmdvmWatchdog(cfg).loop, daemon=True).start()
-    global PAT
+    global PAT, RXWD
     PAT = PaTemp(cfg, demo=a.demo); PAT.start()
+    RXWD = RxErrorWatchdog(cfg)
     if not a.demo:
         rfkill_boot(cfg)
         try: ensure_engine_lu_dropin(cfg.data)

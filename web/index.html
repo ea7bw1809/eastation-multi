@@ -403,6 +403,7 @@ html[data-theme=light] .btn.p{color:#fff}
 html[data-theme=light] .lhbar .seg button.on,html[data-theme=light] #tmH button.on{color:#fff}
 html[data-theme=light] #side .logo svg{filter:none}
 .actleg{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--mut)}.actleg .lg{display:inline-flex;align-items:center;gap:5px}.actleg i{width:10px;height:3px;border-radius:2px;display:inline-block}.actleg b{color:var(--tx)}
+.pluto{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card2)}
 /* diagnóstico */
 .dgrow{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)}
 .dgi{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex:none;background:var(--card2);color:var(--dim)}
@@ -599,8 +600,15 @@ html[data-theme=light] #side .logo svg{filter:none}
       </div>
       <h3 style="margin-top:16px">Etapas de ganancia <span class="r"><button class="btn" id="gAdd" style="padding:4px 10px">+ Añadir</button></span></h3>
       <div id="gList"></div>
-      <div class="btns" style="margin-top:0"><button class="btn" id="gSx" style="padding:5px 12px">Etapas SXceiver / µCell</button><button class="btn" id="gLime" style="padding:5px 12px">Etapas LimeSDR</button></div>
-      <span class="hint">SXceiver y µCell: RX lna/pga, TX dac/mixer. Sin etapas = valores por defecto del driver.</span>
+      <div class="btns" style="margin-top:0"><button class="btn" id="gSx" style="padding:5px 12px">Etapas SXceiver / µCell</button><button class="btn" id="gLime" style="padding:5px 12px">Etapas LimeSDR</button><button class="btn" id="gPluto" style="padding:5px 12px">Pluto / Pluto+ / Nano</button></div>
+      <span class="hint">SXceiver y µCell: RX lna/pga, TX dac/mixer. Pluto: PGA. Sin etapas = valores por defecto del driver.</span>
+      <label class="sw" style="margin-top:10px"><input type="checkbox" id="rWd"><span>Reiniciar el motor si el SDR deja de recibir</span><span class="hint">5 o más RxReadError en un minuto (le pasa a la Pluto tras unas horas)</span></label>
+      <div id="plBox" class="pluto" hidden>
+        <b>Pluto</b> <span id="plSt" class="hint"></span>
+        <div class="hint">Guía de George YO8TNC: firmware con marcas de tiempo, puerto USB <b>SLAVE</b> a un USB 2.0 (negro) de la Pi 4, solo modo TETRA.</div>
+        <div class="btns" style="margin-top:6px"><button class="btn" id="plInst">Instalar driver Pluto</button></div>
+        <pre class="log" id="plLog" hidden style="max-height:140px;margin-top:6px"></pre>
+      </div>
       <div class="btns"><button class="btn p" data-save="hw">Guardar y aplicar</button></div>
     </div>
   </div>
@@ -1630,7 +1638,7 @@ function onEvent(ev){
 /* ---------- render ---------- */
 function render(){
   if(!ST)return;const c=CFG||ST.config;
-  const eng=ST.engine,md=MODE();rfShow(ST.rfkill);mxStatus();ptStatus();
+  const eng=ST.engine,md=MODE();rfShow(ST.rfkill);mxStatus();ptStatus();plShow();
   $$('.tetraOff').forEach(x=>x.hidden=md!=='dmr');
   if(md==='dmr'){$('#engTxt').textContent='Modo MMDVM';$('#engDot').className='dot ok'}
   else if(eng!=='active'&&eng!=='demo'&&!((c.rf||{}).enabled)&&!((c.multicell||{}).enabled)){$('#engTxt').textContent='Radio desactivada';$('#engDot').className='dot warn'}
@@ -1805,7 +1813,7 @@ setInterval(()=>{const o=$('#onair');if(!o._since)return;const now=Date.now()/10
 /* ---------- formularios ---------- */
 function fillForms(){const c=CFG;svFill();mcFill();mxFill();ptFill();$('#sLat').value=c.station.lat||'';$('#sLon').value=c.station.lon||'';
   $('#fDl').value=mhz(c.rf.dl_freq_hz);$('#fDxi').value=c.cell.duplex_spacing??7;$('#fDx').value=(c.rf.duplex_hz/1e6).toFixed(3);$('#fOff').value=c.cell.freq_offset;
-  $('#rEn').checked=!!c.rf.enabled;$('#rDev').value=c.rf.device||'';$('#rPpm').value=c.rf.ppm_err;$('#rSr').value=c.rf.sample_rate||0;
+  $('#rEn').checked=!!c.rf.enabled;$('#rWd').checked=c.rf.rx_watchdog!==false;$('#rDev').value=c.rf.device||'';$('#rPpm').value=c.rf.ppm_err;$('#rSr').value=c.rf.sample_rate||0;
   $('#rRxa').value=c.rf.rx_antenna||'';$('#rTxa').value=c.rf.tx_antenna||'';
   gains=Object.entries(c.rf.gains||{});renderGains();
   renderFields('#tmCall','timers',c.timers,TM_CALL);renderFields('#tmBrew','timers',c.timers,TM_BREW);
@@ -2062,7 +2070,7 @@ $('#ajView').onclick=async()=>{const o=$('#ajOut');o.hidden=false;
 function payload(kind){
   if(kind==='freq')return{rf:{dl_freq_hz:Math.round(parseFloat($('#fDl').value)*1e6),duplex_hz:Math.round(parseFloat($('#fDx').value)*1e6)},cell:{freq_offset:+$('#fOff').value,duplex_spacing:Math.max(0,Math.min(7,+$('#fDxi').value||0))}};
   if(kind==='hw'){const g={};gains.forEach(([k,v])=>{if(k)g[k]=v});
-    return{rf:{enabled:$('#rEn').checked,device:$('#rDev').value.trim(),ppm_err:+$('#rPpm').value||0,sample_rate:+$('#rSr').value||0,rx_antenna:$('#rRxa').value.trim(),tx_antenna:$('#rTxa').value.trim(),gains:g}}}
+    return{rf:{enabled:$('#rEn').checked,device:$('#rDev').value.trim(),ppm_err:+$('#rPpm').value||0,sample_rate:+$('#rSr').value||0,rx_antenna:$('#rRxa').value.trim(),tx_antenna:$('#rTxa').value.trim(),rx_watchdog:$('#rWd').checked,gains:g}}}
   if(kind==='nx'){const L=i=>$(i).value.split('\n').map(x=>x.trim()).filter(Boolean);
     return{nextion:{enabled:$('#nxEn').checked,transport:$('#nxTr').value,tcp_port:+$('#nxTcp').value||7710,port:$('#nxPort').value.trim(),baud:+$('#nxBaud').value,refresh_secs:+$('#nxRef').value||10,encoding:$('#nxEnc').value,
       post_call_secs:+$('#nxPost').value||0,sds_secs:+$('#nxSdsS').value||15,emergency_secs:+$('#nxEmS').value||25,sds_line_chars:+$('#nxLc').value||30,
@@ -2243,6 +2251,18 @@ $('#mcSave').onclick=async()=>{if($('#mcEn').checked&&!confirmBox('Varias celdas
   if(await post('api/multicell',{enabled:$('#mcEn').checked,cells:MC.map(x=>({...x,id:+x.id,colour_code:+x.colour_code||undefined,location_area:+x.location_area||0}))})){CFG=null;fetchState()}};
 
 
+
+/* ---------- Pluto ---------- */
+$('#gPluto').onclick=()=>{$('#rDev').value='driver=plutosdr,uri=ip:192.168.2.1,direct=1,timestamp_every=1024';if(!+$('#rSr').value)$('#rSr').value=1000000;
+  $('#rRxa').value='A_BALANCED';$('#rTxa').value='A';gains=gains.filter(g=>!/^(rx|tx)_gain_/.test(g[0])||/PGA$/.test(g[0]));
+  const have=new Set(gains.map(g=>g[0]));[['tx_gain_PGA',35],['rx_gain_PGA',20]].forEach(g=>{if(!have.has(g[0]))gains.push(g)});renderGains();plShow();
+  toast('Pluto puesta: revisa el PPM de tu Pluto (en la de George, unos 18) y guarda')};
+function plShow(){const isP=/plutosdr/i.test($('#rDev').value||''),st=ST&&ST.pluto;$('#plBox').hidden=!isP&&!(st&&st.busy);
+  if(!st){$('#plSt').textContent='';return}
+  $('#plSt').textContent=st.busy?'· '+st.msg:(st.installed?'· driver instalado':'· falta el driver');$('#plInst').disabled=!!st.busy;$('#plInst').textContent=st.installed?'Reinstalar driver Pluto':'Instalar driver Pluto';
+  const lg=$('#plLog');lg.hidden=!(st.log&&st.log.length);lg.textContent=(st.log||[]).join('\n')+(st.msg&&!st.busy?'\n'+st.msg:'')}
+$('#rDev').addEventListener('input',plShow);
+$('#plInst').onclick=async()=>{if(!confirm('¿Instalar el driver SoapyPlutoSDR con marcas de tiempo? Necesita Internet y tarda unos minutos.'))return;await post('api/pluto/install',{});fetchState()};
 /* ---------- sonda de temperatura ---------- */
 function ptFill(){const p=(CFG||{}).pa_temp||{};$('#ptEn').checked=!!p.enabled;$('#ptGpio').value=p.gpio??4;$('#ptWarn').value=p.warn_c??55;$('#ptCut').value=p.cut_c??65;$('#ptRes').value=p.resume_c??50;$('#ptAuto').checked=p.auto_resume!==false}
 function ptStatus(){const p=ST&&ST.pa_temp;if(!p){$('#ptNow').textContent='';$('#ptGraph').innerHTML='';return}
@@ -2301,7 +2321,7 @@ function wzShow(){const d=WZ.d,st=WZ_STEPS[WZ.i];$('#wzStep').textContent=(WZ.i+
     claves:`<p>Cambia la contraseña de fábrica del panel${ST.setup&&ST.setup.default_pass?' (<b>obligatorio</b>)':''}. Mínimo 6 caracteres.</p><div class="form">${wzIn('pw','Nueva contraseña del panel','type="password" autocomplete="new-password"')}${wzIn('pw2','Repítela','type="password" autocomplete="new-password"')}</div>
       <p class="hint" style="margin-top:10px">Opcional: nueva contraseña del usuario de la Raspberry (el de SSH).</p><div class="form">${wzIn('ospw','Contraseña SSH (opcional)','type="password" autocomplete="new-password"')}</div>`,
     estacion:`<div class="form">${wzIn('callsign','Indicativo','style="text-transform:uppercase"')}${wzIn('name','Nombre de la estación')}${wzIn('location','Ubicación','','p. ej. Sevilla')}<span></span>${wzIn('lat','Latitud','type="number" step="any"')}${wzIn('lon','Longitud','type="number" step="any"')}</div>`,
-    sdr:`<p>Elige el SDR. Pulsa <b>Buscar</b> para ver los conectados o escríbelo a mano.</p><div class="btns" style="margin-top:0"><button class="btn" id="wzFind">Buscar SDR</button></div><div class="list" id="wzDevs">${(d.devs||[]).map((x,i)=>`<label class="row" style="flex-direction:row;cursor:pointer"><input type="radio" name="wzdev" value="${i}" ${x.args===d.device?'checked':''}><div class="main"><b>${esc(x.label)}</b><div class="sub mono">${esc(x.args)}</div></div></label>`).join('')}</div><div class="form">${wzIn('device','Dispositivo (device)','spellcheck="false"','SXceiver: driver=sx · µCell: driver=mucell · LimeSDR: driver=lime')}</div>`,
+    sdr:`<p>Elige el SDR. Pulsa <b>Buscar</b> para ver los conectados o escríbelo a mano.</p><div class="btns" style="margin-top:0"><button class="btn" id="wzFind">Buscar SDR</button></div><div class="list" id="wzDevs">${(d.devs||[]).map((x,i)=>`<label class="row" style="flex-direction:row;cursor:pointer"><input type="radio" name="wzdev" value="${i}" ${x.args===d.device?'checked':''}><div class="main"><b>${esc(x.label)}</b><div class="sub mono">${esc(x.args)}</div></div></label>`).join('')}</div><div class="form">${wzIn('device','Dispositivo (device)','spellcheck="false"','SXceiver: driver=sx · µCell: driver=mucell · LimeSDR: driver=lime · Pluto: driver=plutosdr,uri=ip:192.168.2.1,direct=1,timestamp_every=1024')}</div>`,
     radio:`<div class="form">${wzIn('dl','Frecuencia de bajada DL (MHz)','inputmode="decimal"','La que escuchan los walkies')}${wzIn('dx','Dúplex (MHz)','inputmode="decimal"','UL = DL + dúplex. Estándar: −10, −7, −8, −5, −9,5 o 0')}${wzIn('ppm','Corrección PPM','inputmode="decimal"')}</div>
       <label class="sw" style="margin-top:10px"><input type="checkbox" data-wz="enable" ${d.enable?'checked':''}><span>Poner la radio en el aire al terminar</span></label>`,
     red:`<p>Servidor Brew (core TETRA) al que se conecta la BTS. Si aún no tienes, déjalo vacío.</p><div class="form">${wzIn('host','Servidor','spellcheck="false"','p. ej. brewcore.midominio.net')}${wzIn('port','Puerto','type="number"')}${wzIn('nuser','Usuario (ISSI de la BTS)')}${wzIn('npass','Clave','type="password"')}${wzIn('mcc','MCC','type="number"')}${wzIn('mnc','MNC','type="number"')}${wzIn('tgs','Talkgroups','','separados por comas')}</div>

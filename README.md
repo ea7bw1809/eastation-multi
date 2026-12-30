@@ -186,6 +186,13 @@ Opción en **Temporizadores**: cuando vuelve el enlace con el core, la BTS pide 
 ### En el móvil como una app
 En el iPhone: abre el panel en Safari → Compartir → **Añadir a pantalla de inicio**. Queda con el icono EA y sin la barra del navegador (en Android, Chrome → Instalar app).
 
+### Pluto (ADALM-Pluto, Pluto+, Pluto Nano)
+Basado en la guía de George YO8TNC (github.com/Yo8tnc/Pluto-Nano-TETRA-BS). En **Radio → Hardware RF**:
+1. Botón **Pluto / Pluto+ / Nano**: pone el dispositivo `driver=plutosdr,uri=ip:192.168.2.1,direct=1,timestamp_every=1024`, 1 MS/s, antenas `A_BALANCED` / `A` y ganancias PGA (TX 35, RX 20). Ajusta el PPM de tu Pluto.
+2. **Instalar driver Pluto**: compila SoapyPlutoSDR (rama `sdr_gadget_timestamping`).
+3. La Pluto necesita el firmware con marcas de tiempo de la guía (se flashea a mano, con copia de seguridad antes) y va por el puerto USB **SLAVE** a un USB 2.0 de la Pi 4.
+Solo en modo TETRA. El vigilante RX reinicia el motor si hay 5 o más `RxReadError` en un minuto, y el Diagnóstico de red comprueba que la Pluto responde.
+
 ### Tema
 Arriba se elige el tema del panel: **Azul** (el de siempre), **Oscuro** (gris neutro) o **Claro**. Se guarda en cada navegador.
 
