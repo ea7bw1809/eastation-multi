@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.11"
+VERSION = "0.9.12"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1117,7 +1117,9 @@ DEFAULT_CFG = {
                "reconnect_delay_secs": 15, "backhaul_hysteresis_secs": 3,
                # volver a mandar altas y afiliaciones al core cada N min (TetraPack deja de pasar
                # las llamadas de un grupo tras un rato sin ellas); 0 = no
-               "reregister_minutes": 30},
+               "reregister_minutes": 30,
+               # tras una caída del core, pedir a cada walkie que se vuelva a registrar
+               "lu_after_outage": True},
     "brew_features": {"feature_sds_enabled": True, "feature_rssi_export": True},
     "advanced": {"extra_toml": ""},
     # acceso interno al panel del motor (solo 127.0.0.1) para leer eventos y datos RF
@@ -1157,6 +1159,8 @@ DEFAULT_CFG = {
     "multicell": {"enabled": False, "cells": []},
     # varios cores Brew a la vez (repartidor local): grupos de cada core adicional
     "multicore": {"enabled": False, "cores": []},
+    # sonda DS18B20 en el amplificador: aviso, corte de emisión y vuelta sola al enfriarse
+    "pa_temp": {"enabled": False, "gpio": 4, "warn_c": 55, "cut_c": 65, "resume_c": 50, "auto_resume": True},
     # Historial de quién ha hablado (Last Heard)
     "lastheard": {"keep_days": 90},
     # Actualizaciones del panel desde GitHub
@@ -1627,7 +1631,7 @@ def _tv(v):
     if isinstance(v, (list, tuple)): return "[" + ", ".join(_tv(x) for x in v) + "]"
     return json.dumps(str(v), ensure_ascii=False)
 
-TIMER_BOOL = ("release_group_on_same_speaker_retake",)
+TIMER_BOOL = ("release_group_on_same_speaker_retake", "lu_after_outage")
 
 def effective_timers(c):
     """Temporizadores comunes + los que sobrescribe el perfil activo."""
@@ -1653,13 +1657,13 @@ def multicell_errors(c):
     if not str(c["rf"].get("device") or "").strip(): errs.append("Varias celdas: la celda principal necesita su `device` (Radio → Hardware)")
     for x in mc.get("cells", []):
         try: i = int(x["id"])
-        except Exception: errs.append("Celda sin id"); continue
+        except Exception: errs.append("Celda sin id"); return
         if not 1 <= i <= 7: errs.append(f"Celda {i}: el id va de 1 a 7")
         if i in ids: errs.append(f"Celda {i}: id repetido")
         ids.add(i)
         if not str(x.get("device") or "").strip(): errs.append(f"Celda {i}: falta el SDR (device)")
         try: cr = carrier(x["dl_freq_hz"], c["cell"]["freq_offset"])
-        except Exception: errs.append(f"Celda {i}: frecuencia no válida"); continue
+        except Exception: errs.append(f"Celda {i}: frecuencia no válida"); return
         if x.get("enabled", True):
             if cr in carriers: errs.append(f"Celda {i}: la portadora coincide con otra celda")
             carriers.add(cr)
@@ -1679,7 +1683,7 @@ def validate(c):
     for (sec, key), (lo, hi, zero) in RANGES.items():
         v = (eff.get(sec) or c[sec]).get(key)
         try: v = int(v)
-        except Exception: errs.append(f"{key}: no es un número"); continue
+        except Exception: errs.append(f"{key}: no es un número"); return
         if not ((zero and v == 0) or lo <= v <= hi):
             errs.append(f"{key}: {v} fuera de rango ({'0 o ' if zero else ''}{lo}–{hi})")
     if c["cell"]["freq_offset"] not in (0, 6250, -6250, 12500):
@@ -1939,6 +1943,8 @@ def render_engine_config(cfg):
     os.chmod(tmp, 0o600); os.replace(tmp, dst)
     try: apply_brewmux(cfg.data)
     except Exception as e: print("repartidor Brew:", e, file=sys.stderr, flush=True)
+    try: ensure_engine_lu_dropin(cfg.data)
+    except Exception as e: print("re-registro tras caída:", e, file=sys.stderr, flush=True)
     return True, dst
 
 BM_API = "https://api.brandmeister.network/v2/master/"
@@ -2934,6 +2940,7 @@ MODE_LOCK = threading.Lock()
 # ------------------------------------------------------------ RF KILL
 RFKILL_FLAG = "/var/lib/eastation/rfkill"
 DEMO_RFK = [False]
+PAT = None
 DEMO_MUX = {"time": 0, "engine": True, "radios": 3, "cores": [
     {"name": "Core principal", "host": "core.example.net", "main": True, "up": True, "since": 0, "error": "", "groups": "", "rx": 0, "tx": 0},
     {"name": "Core 2", "host": "core2.example.net", "main": False, "up": True, "since": 0, "error": "", "groups": "2140-2149", "rx": 0, "tx": 0}]}
@@ -3206,7 +3213,7 @@ class DmrListener:
     def loop(self):
         while True:
             if radio_mode(CFG.data) == "tetra" or not shutil.which("mosquitto_sub"):
-                time.sleep(10); continue
+                time.sleep(10); return
             try:
                 self.proc = subprocess.Popen(["mosquitto_sub", "-h", "127.0.0.1", "-v", "-t", "+/json", "-t", "+/log"],
                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
@@ -3361,7 +3368,7 @@ class EngineLink:
             h = http.client.HTTPSConnection("127.0.0.1", int(ed["port"]), context=self.ctx(), timeout=8)
             h.request("POST", path, json.dumps(obj), {"Content-Type": "application/json", "Cookie": self.cookie})
             r = h.getresponse(); body = r.read().decode("utf-8", "replace")
-            if r.status == 401: self.cookie = None; continue
+            if r.status == 401: self.cookie = None; return
             return r.status == 200, body[:160]
         return False, "sin sesión con el motor"
 
@@ -3428,7 +3435,7 @@ class EngineLink:
                 if not d: return
                 buf += d
             payload, buf = buf[i:i + n], buf[i + n:]
-            if op == 0x9: self.send_frame(sk, 0xA, payload); continue
+            if op == 0x9: self.send_frame(sk, 0xA, payload); return
             if op == 0x8: return
             if op in (0x1, 0x0, 0x2):
                 msg += payload
@@ -3982,6 +3989,7 @@ class Handler(BaseHTTPRequestHandler):
             snap["health"] = HL.info() if HL else None
             snap["care"] = CARE.status()
             snap["rfkill"] = DEMO_RFK[0] if self.demo else rfkill_on()
+            snap["pa_temp"] = PAT.status() if PAT else None
             snap["carriers"] = multinet_carriers(self.cfg.data)
             S.set_carriers(len(snap["carriers"]) or 1); snap["timeslots"] = dict(S.timeslots)
             snap["multicore"] = (DEMO_MUX if self.demo else brewmux_status()) if multicore_active(self.cfg.data) else None
@@ -4067,7 +4075,7 @@ class Handler(BaseHTTPRequestHandler):
             devs, cur = [], None
             for line in out.splitlines():
                 line = line.strip()
-                if line.startswith("Found device"): cur = {}; devs.append(cur); continue
+                if line.startswith("Found device"): cur = {}; devs.append(cur); return
                 if cur is not None and "=" in line:
                     k, v = [x.strip() for x in line.split("=", 1)]; cur[k] = v
             res = []
@@ -4666,6 +4674,34 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/reboot":
             if not self.demo: subprocess.Popen(["systemctl", "reboot"])
             return self._send(200, {"ok": True})
+        if p == "/api/diag":
+            if self.demo:
+                return self._send(200, {"ok": True, "checks": [
+                    {"name": "Conexión local", "ok": True, "detail": "cable eth0 · 192.168.1.50/24 · router 192.168.1.1"},
+                    {"name": "Hora sincronizada", "ok": True, "detail": time.strftime("%d/%m/%Y %H:%M:%S")},
+                    {"name": "Salida a Internet", "ok": True, "detail": "18 ms"}, {"name": "DNS", "ok": True, "detail": "github.com resuelto en 9 ms"},
+                    {"name": "Core conectado", "ok": True, "detail": "core.example.net:443 TLS · 203.0.113.10 · 41 ms · servidor Brew responde"},
+                    {"name": "Club EA", "ok": False, "detail": "club.example.org:443: no conecta (timed out)"},
+                    {"name": "Motor TETRA", "ok": True, "detail": "active"}, {"name": "Enlace Brew del motor", "ok": True, "detail": "conectado"}]})
+            try: return self._send(200, {"ok": True, "checks": net_diagnose(self.cfg.data)})
+            except Exception as e: return self._send(500, {"ok": False, "error": str(e)[:200]})
+        if p == "/api/patemp":
+            pt = dict(self.cfg.data.get("pa_temp") or {})
+            try:
+                pt["enabled"] = bool(body.get("enabled")); pt["auto_resume"] = bool(body.get("auto_resume", True))
+                pt["gpio"] = int(body.get("gpio", pt.get("gpio", 4)))
+                for k in ("warn_c", "cut_c", "resume_c"): pt[k] = float(body.get(k, pt.get(k)))
+            except (TypeError, ValueError): return self._send(400, {"ok": False, "error": "valores no válidos"})
+            if not 2 <= pt["gpio"] <= 27: return self._send(400, {"ok": False, "error": "GPIO entre 2 y 27"})
+            if not (20 <= pt["resume_c"] < pt["warn_c"] <= pt["cut_c"] <= 110):
+                return self._send(400, {"ok": False, "error": "tiene que ser: vuelta < aviso ≤ corte (entre 20 y 110 °C)"})
+            self.cfg.data["pa_temp"] = pt
+            if self.demo: return self._send(200, {"ok": True, "msg": "demo: guardado solo en pantalla"})
+            self.cfg.save()
+            changed = w1_overlay_set(pt["gpio"] if pt["enabled"] else None)
+            msg = "Guardado." + (" Reinicia la Pi para activar la sonda (cambiado config.txt)." if changed else "")
+            S.emit("config", text="Sonda de temperatura: " + ("activada" if pt["enabled"] else "desactivada") + f" (GPIO {pt['gpio']})")
+            return self._send(200, {"ok": True, "msg": msg, "reboot": changed})
         if p == "/api/rfkill":
             on = bool(body.get("on"))
             if self.demo:
@@ -4763,7 +4799,7 @@ class _WsConn:
             p = self._need(n)
             if k: p = bytes(x ^ k[i & 3] for i, x in enumerate(p))
             if op == 0x8: raise ConnectionError("cerrado por el otro lado")
-            if op == 0x9: self.send(p, 0xA); continue
+            if op == 0x9: self.send(p, 0xA); return
             if op == 0xA: continue
             msg += p
             if b0 & 0x80: return msg
@@ -5149,12 +5185,12 @@ def multinet_errors(mc, c):
     if len(mc.get("cores") or []) > MULTINET_MAX: e.append(f"como mucho {MULTINET_MAX} redes extra en el SXceiver")
     for i, x in enumerate(mc.get("cores") or []):
         p = next((q for q in c["profiles"] if q["id"] == x.get("profile")), None)
-        if not p: e.append(f"red {i + 1}: elige un perfil"); continue
+        if not p: e.append(f"red {i + 1}: elige un perfil"); return
         k = (int(p["mcc"]), int(p["mnc"]))
-        if k in seen: e.append(f"«{p['name']}» tiene el mismo MCC/MNC ({k[0]}/{k[1]}) que {seen[k]}: cada red necesita el suyo"); continue
+        if k in seen: e.append(f"«{p['name']}» tiene el mismo MCC/MNC ({k[0]}/{k[1]}) que {seen[k]}: cada red necesita el suyo"); return
         seen[k] = f"«{p['name']}»"
         try: dl = int(round(float(str(x.get("dl_mhz")).replace(",", ".")) * 1e6))
-        except (TypeError, ValueError): e.append(f"red {i + 1}: pon la frecuencia DL en MHz"); continue
+        except (TypeError, ValueError): e.append(f"red {i + 1}: pon la frecuencia DL en MHz"); return
         if (dl - dl0) % 25000: e.append(f"red {i + 1}: la frecuencia tiene que ir a pasos de 25 kHz de la principal")
         if any(abs(dl - d) < 25000 for d in dls): e.append(f"red {i + 1}: a menos de 25 kHz de otra portadora")
         dls.append(dl)
@@ -5165,9 +5201,9 @@ def multinet_errors(mc, c):
 def multicore_errors(mc, profiles):
     e = []; seen = {}
     for i, x in enumerate(mc.get("cores") or []):
-        if not any(p["id"] == x.get("profile") for p in profiles): e.append(f"core {i + 1}: elige un perfil"); continue
+        if not any(p["id"] == x.get("profile") for p in profiles): e.append(f"core {i + 1}: elige un perfil"); return
         try: rs = parse_groups(x.get("groups"))
-        except ValueError as er: e.append(f"core {i + 1}: {er}"); continue
+        except ValueError as er: e.append(f"core {i + 1}: {er}"); return
         if not rs: e.append(f"core {i + 1}: pon al menos un grupo")
         for a, b in rs:
             for (a2, b2), j in seen.items():
@@ -5220,6 +5256,180 @@ def brewmux_status():
         return st
     except Exception: return None
 
+# ------------------------------------------------------------ sonda de temperatura (DS18B20)
+W1_DIR = "/sys/bus/w1/devices"
+
+def boot_config_path():
+    for p in ("/boot/firmware/config.txt", "/boot/config.txt"):
+        if os.path.isfile(p): return p
+    return "/boot/firmware/config.txt"
+
+def w1_overlay_set(gpio):
+    """Deja en config.txt una sola línea dtoverlay=w1-gpio con ese GPIO (o ninguna si gpio es None).
+    Devuelve True si ha cambiado algo (hay que reiniciar la Pi)."""
+    p = boot_config_path()
+    try:
+        with open(p) as f: lines = f.read().splitlines()
+    except OSError: return False
+    keep = [l for l in lines if not re.match(r"\s*dtoverlay\s*=\s*w1-gpio\b", l) and l.strip() != "# EA Station: sonda de temperatura"]
+    if gpio is not None: keep += ["# EA Station: sonda de temperatura", f"dtoverlay=w1-gpio,gpiopin={int(gpio)}"]
+    if keep == lines: return False
+    shutil.copy2(p, p + ".ea-bak")
+    with open(p + ".tmp", "w") as f: f.write("\n".join(keep) + "\n")
+    os.replace(p + ".tmp", p)
+    return True
+
+def w1_overlay_now():
+    try:
+        with open(boot_config_path()) as f:
+            m = re.search(r"^\s*dtoverlay\s*=\s*w1-gpio(?:,gpiopin=(\d+))?", f.read(), re.M)
+        return (int(m.group(1)) if m.group(1) else 4) if m else None
+    except OSError: return None
+
+def w1_read():
+    """(°C, id) de la primera sonda DS18B20 (familia 28-), o (None, None)."""
+    try: devs = sorted(d for d in os.listdir(W1_DIR) if d.startswith("28-"))
+    except OSError: return None, None
+    for d in devs:
+        try:
+            with open(f"{W1_DIR}/{d}/temperature") as f: v = int(f.read().strip()) / 1000.0
+        except (OSError, ValueError):
+            try:
+                with open(f"{W1_DIR}/{d}/w1_slave") as f: t = f.read()
+                if "YES" not in t: continue
+                v = int(t.rsplit("t=", 1)[1].strip()) / 1000.0
+            except (OSError, ValueError, IndexError): continue
+        if v == 85.0 or v < -40 or v > 125: continue      # 85 °C = lectura de arranque no válida
+        return round(v, 1), d
+    return None, None
+
+class PaTemp(threading.Thread):
+    """Lee la sonda cada 5 s, avisa y corta la emisión (RF KILL) si se pasa; la devuelve sola
+    al enfriarse si el corte fue por temperatura."""
+    def __init__(self, cfg, demo=False):
+        super().__init__(daemon=True); self.cfg = cfg; self.demo = demo
+        self.c = None; self.dev = None; self.ts = 0; self.hist = collections.deque(maxlen=120)
+        self.warned = False; self.state = "off"
+
+    def status(self):
+        pt = self.cfg.data.get("pa_temp") or {}
+        return {"enabled": bool(pt.get("enabled")), "c": self.c, "dev": self.dev, "ts": int(self.ts), "state": self.state,
+                "warn_c": pt.get("warn_c"), "cut_c": pt.get("cut_c"), "resume_c": pt.get("resume_c"),
+                "overlay_gpio": None if self.demo else w1_overlay_now(), "hist": list(self.hist)}
+
+    def run(self):
+        while True:
+            time.sleep(5)
+            try: self.tick()
+            except Exception as e: print("sonda de temperatura:", e, flush=True)
+
+    last_h = 0
+    def tick(self):
+        if True:
+            pt = self.cfg.data.get("pa_temp") or {}
+            if not pt.get("enabled"): self.state = "off"; self.c = None; return
+            if self.demo: c, d = round(41 + 3 * math.sin(time.time() / 90), 1), "28-demo"
+            else: c, d = w1_read()
+            self.c, self.dev, self.ts = c, d, time.time()
+            if c is None: self.state = "sin sonda"; return
+            if time.time() - self.last_h >= 30: self.hist.append([int(time.time()), c]); self.last_h = time.time()
+            warn, cut, res = float(pt.get("warn_c", 55)), float(pt.get("cut_c", 65)), float(pt.get("resume_c", 50))
+            if c >= warn and not self.warned:
+                self.warned = True; S.emit("alert", level="warn", what="patemp", text=f"Temperatura del amplificador alta: {c:.1f} °C")
+            elif c < warn - 3: self.warned = False
+            if self.demo: self.state = "ok" if c < warn else "alta"; return
+            if c >= cut and not rfkill_on():
+                self.state = "cortado"
+                print(f"temperatura {c:.1f} °C ≥ {cut} °C: se corta la emisión", flush=True)
+                rfkill_set(self.cfg, True, why=f"temperatura {c:.1f} °C")
+            elif rfkill_on() and pt.get("auto_resume", True) and c <= res and "temperatura" in rfkill_reason():
+                print(f"temperatura {c:.1f} °C ≤ {res} °C: se devuelve la emisión", flush=True)
+                rfkill_set(self.cfg, False); self.state = "ok"
+            else:
+                self.state = "cortado" if (rfkill_on() and "temperatura" in rfkill_reason()) else ("alta" if c >= warn else "ok")
+
+def rfkill_reason():
+    try:
+        with open(RFKILL_FLAG) as f: return f.read()
+    except OSError: return ""
+
+# ------------------------------------------------------------ re-registro de los walkies tras una caída
+ENGINE_LU_DROPIN = "/etc/systemd/system/eastation-bs.service.d/eastation-lu.conf"
+
+def ensure_engine_lu_dropin(c):
+    """El motor (con el arreglo tools/engine-lu.sh) pide a cada walkie que se vuelva a registrar
+    cuando vuelve el enlace con el core tras una caída, si EA_LU_ON_RECOVERY=1."""
+    on = bool((c.get("timers") or {}).get("lu_after_outage", True))
+    txt = "[Service]\nEnvironment=EA_LU_ON_RECOVERY=" + ("1" if on else "0") + "\n"
+    try:
+        with open(ENGINE_LU_DROPIN) as f:
+            if f.read() == txt: return False
+    except OSError: pass
+    try:
+        os.makedirs(os.path.dirname(ENGINE_LU_DROPIN), exist_ok=True)
+        with open(ENGINE_LU_DROPIN, "w") as f: f.write(txt)
+        _run(["systemctl", "daemon-reload"], 30); return True
+    except OSError as e: print("no se pudo escribir", ENGINE_LU_DROPIN, e); return False
+
+# ------------------------------------------------------------ diagnóstico de red
+def net_diagnose(c):
+    """Lista de comprobaciones [{name, ok, detail}] de lo que hace falta para llegar a los cores."""
+    out = []
+    def add(name, ok, detail=""): out.append({"name": name, "ok": ok, "detail": detail})
+    # interfaz y dirección
+    try:
+        r = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True, timeout=5).stdout.split()
+        dev = r[r.index("dev") + 1] if "dev" in r else ""; gw = r[r.index("via") + 1] if "via" in r else ""
+        a = subprocess.run(["ip", "-4", "-o", "addr", "show", "dev", dev], capture_output=True, text=True, timeout=5).stdout if dev else ""
+        ip = re.search(r"inet (\S+)", a)
+        kind = "cable" if dev.startswith(("eth", "en")) else ("Wi-Fi" if dev.startswith(("wl",)) else (dev or "—"))
+        add("Conexión local", bool(dev and ip), f"{kind} {dev} · {ip.group(1) if ip else 'sin IP'} · router {gw or '—'}" if dev else "sin ruta por defecto: no hay red")
+    except Exception as e: add("Conexión local", False, str(e)[:80])
+    # hora
+    try:
+        sync = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=5).stdout.strip() == "yes"
+        add("Hora sincronizada", sync, time.strftime("%d/%m/%Y %H:%M:%S") + ("" if sync else " · sin NTP: el TLS puede fallar"))
+    except Exception as e: add("Hora sincronizada", False, str(e)[:80])
+    # internet
+    try:
+        t0 = time.time(); socket.create_connection(("1.1.1.1", 443), timeout=5).close()
+        add("Salida a Internet", True, f"{(time.time() - t0) * 1000:.0f} ms")
+    except OSError as e: add("Salida a Internet", False, str(e)[:80])
+    try:
+        t0 = time.time(); socket.getaddrinfo("github.com", 443)
+        add("DNS", True, f"github.com resuelto en {(time.time() - t0) * 1000:.0f} ms")
+    except OSError as e: add("DNS", False, "no resuelve nombres: " + str(e)[:60])
+    # cores (sin iniciar sesión: solo se comprueba que el servidor Brew responde)
+    cores = [("Core conectado", c["network"])]
+    for p, _ in multinet_cells(c): cores.append((p["name"], p))
+    for p, _ in multicore_cores(c): cores.append((p["name"], p))
+    for name, n in cores:
+        host = (n.get("core_host") or "").strip()
+        if not host: add(name, None, "sin core (solo local)"); continue
+        port = int(n.get("core_port") or 443); tls = bool(n.get("core_tls", True))
+        try:
+            ips = sorted({a[4][0] for a in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)})
+        except OSError as e: add(f"{name} · DNS", False, f"{host}: no resuelve ({str(e)[:50]})"); continue
+        try:
+            t0 = time.time(); s = socket.create_connection((host, port), timeout=6); ms = (time.time() - t0) * 1000
+            if tls: s = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+            s.settimeout(6)
+            s.sendall(f"GET /brew/ HTTP/1.1\r\nHost: {host}\r\nUser-Agent: EAStation/{VERSION} (diagnostico)\r\nConnection: close\r\n\r\n".encode())
+            st = s.recv(200).decode("latin-1").split("\r\n")[0]; s.close()
+            code = int(st.split()[1]) if len(st.split()) > 1 and st.split()[1].isdigit() else 0
+            ok = code in (200, 401)
+            add(name, ok, f"{host}:{port}{' TLS' if tls else ''} · {ips[0]} · {ms:.0f} ms · " +
+                ("servidor Brew responde" if ok else (f"responde HTTP {code}: ¿es un servidor Brew?" if code else "respuesta rara")))
+        except ssl.SSLError as e: add(name, False, f"{host}:{port}: fallo TLS ({str(e)[:60]}); mira la hora o quita TLS")
+        except OSError as e: add(name, False, f"{host}:{port}: no conecta ({str(e)[:60]})" +
+                                 (" · es una IP de casa: desde otra red no llega" if re.match(r"(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.", host) else ""))
+    # motor y enlace
+    est = engine_status(c["engine"]["unit"]) if engine_wanted(c) else "no se usa en este modo"
+    add("Motor TETRA", est == "active" if engine_wanted(c) else None, est)
+    add("Enlace Brew del motor", bool(S.brew) if S.brew is not None else None, "conectado" if S.brew else "sin enlace")
+    if rfkill_on(): add("RF KILL", False, "la emisión está cortada: " + rfkill_reason().strip())
+    return out
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--etc", default=ETC)
@@ -5257,8 +5467,12 @@ def main():
                 S.emit("config", text="No se pudo montar el modo al arrancar: " + str(e)[:200])
         threading.Thread(target=boot_apply, daemon=True).start()
     if not a.demo: threading.Thread(target=MmdvmWatchdog(cfg).loop, daemon=True).start()
+    global PAT
+    PAT = PaTemp(cfg, demo=a.demo); PAT.start()
     if not a.demo:
         rfkill_boot(cfg)
+        try: ensure_engine_lu_dropin(cfg.data)
+        except Exception as e: print("re-registro tras caída:", e)
         ensure_engine_time_dropin()
         threading.Thread(target=BrewGuard(cfg).loop, daemon=True).start()
     if not a.demo and not engine_wanted(cfg.data) and engine_status(cfg.data["engine"]["unit"]) == "active":

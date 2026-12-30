@@ -387,6 +387,10 @@ html[data-theme=light] .tagx.net{color:#9a5a00}
 html[data-theme=light] .btn.p{color:#fff}
 html[data-theme=light] .lhbar .seg button.on,html[data-theme=light] #tmH button.on{color:#fff}
 html[data-theme=light] #side .logo svg{filter:none}
+/* diagnóstico */
+.dgrow{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)}
+.dgi{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex:none;background:var(--card2);color:var(--dim)}
+.dgi.ok{background:rgba(31,191,108,.18);color:var(--ok)}.dgi.bad{background:rgba(255,77,106,.18);color:var(--bad)}
 /* varios cores */
 .ts .carh{grid-column:1/-1;font-weight:700;font-size:12.5px;margin-top:6px}
 .ts .carh:first-child{margin-top:0}
@@ -589,6 +593,19 @@ html[data-theme=light] #side .logo svg{filter:none}
     <div id="mcBox" style="overflow-x:auto;margin-top:8px"><table><thead><tr><th>Id</th><th>Activa</th><th>SDR (device)</th><th>DL (MHz)</th><th>Dúplex (MHz)</th><th>Colour code</th><th>Location area</th><th>PPM</th><th></th></tr></thead><tbody id="mcRows"></tbody></table>
       <div class="hint" style="margin-top:6px">Location area vacío = la de la celda principal (los walkies cambian de celda sin registrarse). Portadoras siempre distintas. Ids del 1 al 7.</div></div>
     <div class="btns"><button class="btn" id="mcAdd">Añadir celda</button><button class="btn p" id="mcSave">Guardar y aplicar</button></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Temperatura del amplificador <span class="r" id="ptNow"></span></h3>
+    <div class="hint">Sonda DS18B20 pegada al amplificador (con kapton). Cables: rojo a 3,3 V (pin 1), negro a GND (pin 6) y amarillo al GPIO, con una resistencia de 4,7 kΩ entre rojo y amarillo. Si se pasa del corte, la emisión se corta sola (RF KILL) y vuelve sola al enfriarse.</div>
+    <label class="sw" style="margin-top:10px"><input type="checkbox" id="ptEn"><span>Usar la sonda</span></label>
+    <div class="grid g3" style="margin-top:8px">
+      <label>GPIO (BCM)<input id="ptGpio" type="number" min="2" max="27"></label>
+      <label>Aviso (°C)<input id="ptWarn" type="number" step="0.5"></label>
+      <label>Corte de emisión (°C)<input id="ptCut" type="number" step="0.5"></label>
+      <label>Vuelve a emitir por debajo de (°C)<input id="ptRes" type="number" step="0.5"></label>
+    </div>
+    <label class="sw" style="margin-top:8px"><input type="checkbox" id="ptAuto"><span>Devolver la emisión sola al enfriarse</span></label>
+    <div id="ptGraph" style="margin-top:8px"></div>
+    <div class="btns"><button class="btn p" id="ptSave">Guardar</button></div>
   </div>
 </section>
 
@@ -879,6 +896,11 @@ html[data-theme=light] #side .logo svg{filter:none}
       <div class="btns"><button class="btn" id="mxAdd">+ Añadir core</button><button class="btn p" id="mxSave">Guardar y aplicar</button></div>
     </div>
     <div id="mxSt" class="svcs"></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Diagnóstico de red</h3>
+    <div class="hint">Comprueba la conexión de la Pi, la hora, Internet, el DNS y si cada core responde (sin iniciar sesión, para no echar la sesión de la BTS).</div>
+    <div class="btns"><button class="btn p" id="dgRun">Comprobar ahora</button></div>
+    <div id="dgOut" style="margin-top:8px"></div>
   </div>
 </section>
 
@@ -1591,7 +1613,7 @@ function onEvent(ev){
 /* ---------- render ---------- */
 function render(){
   if(!ST)return;const c=CFG||ST.config;
-  const eng=ST.engine,md=MODE();rfShow(ST.rfkill);mxStatus();
+  const eng=ST.engine,md=MODE();rfShow(ST.rfkill);mxStatus();ptStatus();
   $$('.tetraOff').forEach(x=>x.hidden=md!=='dmr');
   if(md==='dmr'){$('#engTxt').textContent='Modo MMDVM';$('#engDot').className='dot ok'}
   else if(eng!=='active'&&eng!=='demo'&&!((c.rf||{}).enabled)&&!((c.multicell||{}).enabled)){$('#engTxt').textContent='Radio desactivada';$('#engDot').className='dot warn'}
@@ -1747,7 +1769,7 @@ function sys(){const s=ST.system||{};hlRender();careRender();
 setInterval(()=>{const o=$('#onair');if(o._since){const d=$('#dur');if(d)d.textContent=(Date.now()/1000-o._since).toFixed(1)+' s'}},100);
 
 /* ---------- formularios ---------- */
-function fillForms(){const c=CFG;svFill();mcFill();mxFill();$('#sLat').value=c.station.lat||'';$('#sLon').value=c.station.lon||'';
+function fillForms(){const c=CFG;svFill();mcFill();mxFill();ptFill();$('#sLat').value=c.station.lat||'';$('#sLon').value=c.station.lon||'';
   $('#fDl').value=mhz(c.rf.dl_freq_hz);$('#fDxi').value=c.cell.duplex_spacing??7;$('#fDx').value=(c.rf.duplex_hz/1e6).toFixed(3);$('#fOff').value=c.cell.freq_offset;
   $('#rEn').checked=!!c.rf.enabled;$('#rDev').value=c.rf.device||'';$('#rPpm').value=c.rf.ppm_err;$('#rSr').value=c.rf.sample_rate||0;
   $('#rRxa').value=c.rf.rx_antenna||'';$('#rTxa').value=c.rf.tx_antenna||'';
@@ -1816,7 +1838,8 @@ const TM_CALL=[
  ['call_timeout_secs','Duración máxima de llamada','s','Tope de una llamada de grupo entera, no de cada PTT. 0 = sin límite, o 30–86400. Si en QSOs largos sale «PTT denegado», súbelo.',0,86400],
  ['ul_inactivity_secs','Silencio en subida','s','Si un terminal deja de mandar audio sin soltar bien el PTT, la BTS cierra su turno tras estos segundos. 1–30.',1,30],
  ['periodic_registration_secs','Registro periódico (T351)','s','Cada cuánto se re-registran los terminales. 0 = desactivado, o 60–86400.',0,86400],
- ['release_group_on_same_speaker_retake','Liberar grupo si repite el mismo','bool','Arreglo para algunos Motorola antiguos. Déjalo apagado si no tienes problemas.']];
+ ['release_group_on_same_speaker_retake','Liberar grupo si repite el mismo','bool','Arreglo para algunos Motorola antiguos. Déjalo apagado si no tienes problemas.'],
+ ['lu_after_outage','Re-registrar walkies tras una caída del core','bool','Cuando vuelve el enlace con el core, la BTS pide a cada walkie que se vuelva a registrar, para que no se quede en «local». Necesita el motor de EA Station (diciembre 2026 o más nuevo).']];
 const TM_BREW=[
  ['reconnect_delay_secs','Espera para reconectar','s','Segundos antes de reintentar la conexión con el core si se cae.',1,3600],
  ['backhaul_hysteresis_secs','Histéresis del enlace','s','Tiempo que debe mantenerse un cambio en el enlace con el core antes de anunciarlo. 0 = inmediato.',0,300],
@@ -1837,7 +1860,7 @@ const AJ_HOME=[['home_text','Texto','text','Lo muestran los terminales compatibl
 const AJ_RES=[['enabled','Ajustar reselección','bool','Apagado = valores por defecto del motor.'],
  ['slow_threshold_db','Umbral lento','dB','0–30, en pasos de 2.',0,30],['fast_threshold_db','Umbral rápido','dB','',0,30],
  ['slow_hysteresis_db','Histéresis lenta','dB','',0,30],['fast_hysteresis_db','Histéresis rápida','dB','',0,30]];
-const TM_DEF={hangtime_secs:5,call_timeout_secs:120,ul_inactivity_secs:3,periodic_registration_secs:3600,release_group_on_same_speaker_retake:false,reconnect_delay_secs:15,backhaul_hysteresis_secs:3,reregister_minutes:30};
+const TM_DEF={hangtime_secs:5,call_timeout_secs:120,ul_inactivity_secs:3,periodic_registration_secs:3600,release_group_on_same_speaker_retake:false,reconnect_delay_secs:15,backhaul_hysteresis_secs:3,reregister_minutes:30,lu_after_outage:true};
 function renderTmInfo(){const c=CFG,a=(c.profiles||[]).find(x=>x.id===c.active_profile),ov=(a&&a.timers)||{};
   const names=Object.fromEntries(ALL_TM().map(d=>[d[0],d]));const ks=Object.keys(ov).filter(k=>names[k]);
   $('#tmInfo').innerHTML=`Estos valores son <b>comunes a todos los perfiles</b>. `+(ks.length?`El perfil activo <b>${esc(a.name)}</b> usa los suyos en: `+ks.map(k=>`${names[k][1]} <b>${names[k][2]==='bool'?(ov[k]?'sí':'no'):ov[k]+' '+names[k][2]}</b>`).join(' · ')+'. Se cambian en Red → editar perfil.':`El perfil activo${a?' <b>'+esc(a.name)+'</b>':''} no sobrescribe ninguno.`);
@@ -1928,7 +1951,9 @@ function rfQuality(q){$('#rfNone').hidden=true;const ev=+q.evm_pct,lk=+q.carrier
    +(q.dc_offset_i!=null?tile('Offset DC','I '+(+q.dc_offset_i).toFixed(3)+' · Q '+(+q.dc_offset_q).toFixed(3),'','',null):'')
    +(q.iq_amplitude_imbalance_db!=null?tile('Desequilibrio IQ',(+q.iq_amplitude_imbalance_db).toFixed(2)+' dB',(+q.iq_phase_imbalance_deg).toFixed(2)+'° fase','',null):'')}
 function rfHealth(h){const g=a=>(a||[]).map(([n,v])=>`<div class="grow2"><span style="color:var(--mut)">${esc(String(n).toUpperCase())}</span><span>${(+v).toFixed(1)} dB</span></div>`).join('')||'<span class="hint">—</span>';
-  $('#rfHw').innerHTML=tile('Temperatura SDR',h.temperature_c!=null?(+h.temperature_c).toFixed(1)+' °C':'—',h.temperature_c!=null?'':'sin sensor','',null)
+  const pt=ST&&ST.pa_temp,ptc=pt&&pt.enabled&&pt.c!=null;
+  $('#rfHw').innerHTML=(ptc?tile('Temperatura amplificador',(+pt.c).toFixed(1)+' °C',pt.state==='cortado'?'emisión cortada por temperatura':'aviso '+pt.warn_c+' · corte '+pt.cut_c+' °C',pt.c>=pt.cut_c?'bad':(pt.c>=pt.warn_c?'warn':''),Math.min(100,pt.c/pt.cut_c*100))
+     :tile('Temperatura SDR',h.temperature_c!=null?(+h.temperature_c).toFixed(1)+' °C':'—',h.temperature_c!=null?'':'sin sensor','',null))
    +`<div class="q"><div class="l">Ganancia TX (real)</div>${g(h.tx_gains)}</div><div class="q"><div class="l">Ganancia RX (real)</div>${g(h.rx_gains)}</div>`}
 
 let gains=[];
@@ -2026,6 +2051,7 @@ async function post(url,body){
   if(j.ok&&/config|calibration|profiles/.test(url)){CFG=null;fetchState()}if(/rfkill/.test(url))fetchState();return j.ok}
 function applyLocal(url,b){
   if(url.includes('rfkill')){ST.rfkill=!!b.on;return}
+  if(url.includes('patemp')){CFG.pa_temp=b;return}
   if(url.includes('multicore')){CFG.multicore=b;return}
   if(url.includes('profiles')){const L=CFG.profiles;
     if(url.endsWith('delete'))CFG.profiles=L.filter(p=>p.id!==b.id);
@@ -2170,6 +2196,24 @@ $('#mcAdd').onclick=()=>{const used=MC.map(x=>+x.id),id=[1,2,3,4,5,6,7].find(n=>
 $('#mcSave').onclick=async()=>{if($('#mcEn').checked&&!confirmBox('Varias celdas es experimental. Se reiniciará la BTS. ¿Seguir?'))return;
   if(await post('api/multicell',{enabled:$('#mcEn').checked,cells:MC.map(x=>({...x,id:+x.id,colour_code:+x.colour_code||undefined,location_area:+x.location_area||0}))})){CFG=null;fetchState()}};
 
+
+/* ---------- sonda de temperatura ---------- */
+function ptFill(){const p=(CFG||{}).pa_temp||{};$('#ptEn').checked=!!p.enabled;$('#ptGpio').value=p.gpio??4;$('#ptWarn').value=p.warn_c??55;$('#ptCut').value=p.cut_c??65;$('#ptRes').value=p.resume_c??50;$('#ptAuto').checked=p.auto_resume!==false}
+function ptStatus(){const p=ST&&ST.pa_temp;if(!p){$('#ptNow').textContent='';$('#ptGraph').innerHTML='';return}
+  const st={ok:'ok',alta:'warn',cortado:'bad','sin sonda':'warn',off:''}[p.state]||'';
+  $('#ptNow').innerHTML=!p.enabled?'':(p.c!=null?`<span class="chip ${st}">${(+p.c).toFixed(1)} °C${p.state==='cortado'?' · emisión cortada':''}</span>`
+    :`<span class="chip warn">${p.overlay_gpio==null?'falta reiniciar la Pi':'sin sonda: revisa los cables'}</span>`);
+  const h=p.hist||[];if(h.length<2){$('#ptGraph').innerHTML='';return}
+  const W=600,H=60,v=h.map(x=>x[1]),lo=Math.min(...v,p.resume_c||0)-2,hi=Math.max(...v,p.cut_c||0)+2,X=i=>i/(h.length-1)*W,Y=t=>H-(t-lo)/(hi-lo)*H;
+  $('#ptGraph').innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:60px"><line x1="0" x2="${W}" y1="${Y(p.cut_c)}" y2="${Y(p.cut_c)}" stroke="var(--bad)" stroke-dasharray="4 4"/><line x1="0" x2="${W}" y1="${Y(p.warn_c)}" y2="${Y(p.warn_c)}" stroke="var(--warn)" stroke-dasharray="4 4"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${h.map((x,i)=>X(i).toFixed(1)+','+Y(x[1]).toFixed(1)).join(' ')}"/></svg><div class="hint">Última hora · rayas: aviso y corte</div>`}
+$('#ptSave').onclick=async()=>{const b={enabled:$('#ptEn').checked,gpio:+$('#ptGpio').value,warn_c:+$('#ptWarn').value,cut_c:+$('#ptCut').value,resume_c:+$('#ptRes').value,auto_resume:$('#ptAuto').checked};
+  if(await post('api/patemp',b)){CFG=null;fetchState();if(window.LASTJ&&LASTJ.reboot)setTimeout(()=>toast('⚠ '+LASTJ.msg),900)}};
+/* ---------- diagnóstico de red ---------- */
+function dgShow(j){const o=$('#dgOut');if(!j||!j.checks){o.innerHTML=`<div class="hint">${esc((j&&j.error)||'Sin respuesta: vuelve a pulsar.')}</div>`;return}
+  o.innerHTML=j.checks.map(c=>`<div class="dgrow"><span class="dgi ${c.ok===true?'ok':(c.ok===false?'bad':'')}">${c.ok===true?'✓':(c.ok===false?'✕':'–')}</span><div><b>${esc(c.name)}</b><div class="hint">${esc(c.detail||'')}</div></div></div>`).join('')}
+$('#dgRun').onclick=async()=>{$('#dgOut').innerHTML='<div class="hint">Comprobando… (unos segundos)</div>';
+  if(DEMO){dgShow({checks:[{name:'Conexión local',ok:true,detail:'cable eth0 · 192.168.1.50/24'},{name:'Salida a Internet',ok:true,detail:'18 ms'},{name:'Core conectado',ok:true,detail:'core.example.net:443 TLS · servidor Brew responde'}]});return}
+  window.LASTJ=null;await post('api/diag',{});dgShow(window.LASTJ)};
 /* ---------- varios cores ---------- */
 let MX=[];
 let MXM='net';

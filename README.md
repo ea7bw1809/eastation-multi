@@ -174,6 +174,15 @@ En **Red y perfiles → Varios cores a la vez** la BTS TETRA se conecta a la vez
 - Funciona con un repartidor local (servicio `eastation-brewmux`, en 127.0.0.1:9101): el motor se conecta a él y él a cada core. Si se cae el principal, la BTS pasa a «solo local» como con un core; si se cae uno adicional, solo se pierden sus grupos.
 - MCC, MNC y temporizadores son los del perfil conectado.
 
+### Temperatura del amplificador
+En **Radio → Temperatura del amplificador** se activa una sonda DS18B20 (1-Wire, GPIO4 por defecto; el panel añade `dtoverlay=w1-gpio` a `config.txt` y pide reiniciar). Sale en RF en directo con su gráfica. Con aviso, corte de emisión (RF KILL) y vuelta sola al enfriarse.
+
+### Diagnóstico de red
+En **Red y perfiles → Diagnóstico de red**: conexión local (cable o Wi-Fi), hora, Internet, DNS y si cada core Brew responde, sin iniciar sesión.
+
+### Re-registro tras una caída del core
+Opción en **Temporizadores**: cuando vuelve el enlace con el core, la BTS pide a cada walkie que se vuelva a registrar (D-LOCATION-UPDATE-COMMAND selectivo) para que no se quede en «local». Lo añade `tools/engine-lu.sh` al compilar el motor.
+
 ### Tema
 Arriba se elige el tema del panel: **Azul** (el de siempre), **Oscuro** (gris neutro) o **Claro**. Se guarda en cada navegador.
 
