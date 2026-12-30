@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#070b14">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="EA Station">
 <title>EA Station Multi</title>
 <style>
 :root{
@@ -67,6 +74,14 @@ main{padding:16px 20px 40px;max-width:1400px;margin:0 auto}
 .onair{position:relative;overflow:hidden;min-height:150px;display:flex;flex-direction:column;justify-content:center}
 .onair.live{border-color:rgba(46,230,197,.45);box-shadow:0 0 0 1px rgba(46,230,197,.15),0 10px 40px -10px rgba(46,230,197,.35)}
 .onair .idle{color:var(--dim);text-align:center}
+.onair .oac{--nc:var(--acc)}.onair.multi .oah .tag{position:static;padding:3px 8px;font-size:10px}.onair.multi{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-content:center}
+.onair.multi .oac{border:1px solid var(--line);border-left:4px solid var(--nc);border-radius:10px;padding:10px 12px;background:var(--card2)}
+.onair.multi .cs{font-size:26px}
+.onair .oah{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.onair .oanet{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;background:color-mix(in srgb,var(--nc) 18%,transparent);color:var(--nc)}
+.onair .oarssi{margin-left:auto;font-size:11.5px;color:var(--mut);display:inline-flex;align-items:center;gap:4px}
+.onair .oabar{height:4px;border-radius:3px;background:rgba(127,127,127,.18);margin-top:8px;overflow:hidden}
+.onair .oabar i{display:block;height:100%;width:0;background:var(--nc);transition:width .1s linear}.onair .oabar i.late{background:var(--warn)}
 .onair .cs{font-size:40px;font-weight:800;letter-spacing:1px;line-height:1}
 .onair .meta{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;color:var(--mut)}
 .onair .meta b{color:var(--tx);font-family:var(--mono)}
@@ -392,7 +407,8 @@ html[data-theme=light] #side .logo svg{filter:none}
 .dgi{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex:none;background:var(--card2);color:var(--dim)}
 .dgi.ok{background:rgba(31,191,108,.18);color:var(--ok)}.dgi.bad{background:rgba(255,77,106,.18);color:var(--bad)}
 /* varios cores */
-.ts .carh{grid-column:1/-1;font-weight:700;font-size:12.5px;margin-top:6px}
+.ts .carh{grid-column:1/-1;font-weight:700;font-size:12.5px;margin-top:6px;display:flex;align-items:center;gap:6px}
+.ts .carh i{width:10px;height:10px;border-radius:3px;display:inline-block}
 .ts .carh:first-child{margin-top:0}
 .mxrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:end;margin-bottom:8px}
 .mxrow label{min-width:0}.mxrow select,.mxrow input{width:100%}
@@ -1636,23 +1652,29 @@ function render(){
   $('#mainCarrier').textContent='Main carrier '+Math.round((dl-4e8)/25e3)+' · MCC '+c.network.mcc+' · MNC '+c.network.mnc;
   $('#tgList').innerHTML=c.talkgroups.map(t=>`<span>TG ${t}</span>`).join('');
   // on air
-  const live=Object.entries(ST.timeslots).find(([n,s])=>s&&s.use==='voz');const oa=$('#onair');
-  if(live){const s=live[1];oa.classList.add('live');
-    oa.innerHTML=`<span class="tag ${s.source==='red'?'red':''}">${s.source==='red'?'RED':'EN EL AIRE'}</span>
-    <div class="hint">TS${(live[0]-1)%4+1}${s.net?' · '+esc(s.net):''} · ${s.source==='red'?'llamada entrante de red':'transmisión local RF'}</div>
-    <div class="cs">${s.issi?flag(s):''}${esc(s.callsign)}</div>
-    ${whoTxt(s)?`<div class="who">${esc(whoTxt(s))}</div>`:''}
-    <div class="meta"><span>TG <b>${esc(s.gssi)}</b></span><span>ISSI <b>${esc(s.issi||'—')}</b></span><span>Duración <b id="dur">0.0 s</b></span></div>
-    <div class="wave">${'<i></i>'.repeat(40)}</div>`;
-    oa.querySelectorAll('.wave i').forEach((i,k)=>i.style.animationDelay=(-Math.random()).toFixed(2)+'s');
-    oa._since=s.since;
-  }else{oa.classList.remove('live');oa._since=null;oa.innerHTML='<div class="idle">Canal libre · esperando tráfico</div>'}
+  const lives=Object.entries(ST.timeslots).filter(([n,s])=>s&&s.use==='voz').sort((a,b)=>a[1].since-b[1].since);const oa=$('#onair');
+  const TMO=((CFG||ST.config||{}).timers||{}).call_timeout_secs||120;
+  if(lives.length){oa.classList.add('live');oa.classList.toggle('multi',lives.length>1);
+    const key=lives.map(([n,s])=>n+':'+s.issi+':'+s.since).join('|');
+    if(oa._key!==key){oa._key=key;
+      oa.innerHTML=lives.slice(0,3).map(([n,s])=>{const col=netCol(s.net),t=s.issi&&ST.terminals.find(x=>String(x.issi)===String(s.issi)),rssi=s.source!=='red'&&t?t.rssi:null;
+        return `<div class="oac"${col?` style="--nc:${col}"`:''}>
+        <div class="oah"><span class="tag ${s.source==='red'?'red':''}">${s.source==='red'?'RED':'EN EL AIRE'}</span>${s.net?`<span class="oanet">${esc(s.net)}</span>`:''}<span class="hint">TS${(n-1)%4+1}</span>${rssi!=null?`<span class="oarssi">${bars(rssi)} ${Math.round(rssi)} dBm</span>`:''}</div>
+        <div class="cs">${s.issi?flag(s):''}${esc(s.callsign)}</div>
+        ${whoTxt(s)?`<div class="who">${esc(whoTxt(s))}</div>`:''}
+        <div class="meta"><span>TG <b>${esc(s.gssi)}</b></span><span>ISSI <b>${esc(s.issi||'—')}</b></span><span><b class="oadur" data-since="${s.since}">0.0 s</b></span></div>
+        <div class="oabar"><i data-since="${s.since}" data-tmo="${TMO}"></i></div>
+        ${lives.length===1?`<div class="wave">${'<i></i>'.repeat(40)}</div>`:''}</div>`}).join('');
+      oa.querySelectorAll('.wave i').forEach((i,k)=>i.style.animationDelay=(-Math.random()).toFixed(2)+'s')}
+    oa._since=lives[0][1].since;
+  }else{oa.classList.remove('live','multi');oa._since=null;oa._key=null;oa.innerHTML='<div class="idle">Canal libre · esperando tráfico</div>'}
   // timeslots
   const CAR=ST.carriers&&ST.carriers.length?ST.carriers:[null];
-  $('#ts').innerHTML=CAR.map((cr,ci)=>(cr?`<div class="carh">${esc(cr.name)} <span class="hint mono">· ${(cr.dl/1e6).toFixed(4)} MHz · ${cr.mcc}/${cr.mnc} · portadora ${cr.carrier}</span></div>`:'')+[1,2,3,4].map(t=>{const n=ci*4+t,s=ST.timeslots[n];
-    if(s&&s.use==='MCCH')return `<div class="slot mcch"><div class="n">TS${t}</div><div class="u">Control</div><div class="x">MCCH</div></div>`;
-    if(s)return `<div class="slot busy"><div class="n">TS${t} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${s.issi?flag(s):''}${esc(s.callsign)}</div><div class="x">TG ${esc(s.gssi)}</div></div>`;
-    return `<div class="slot"><div class="n">TS${t}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('')).join('');
+  $('#ts').innerHTML=CAR.map((cr,ci)=>{const col=cr?NETC[ci%NETC.length]:null,bs=col?` style="border-color:${col};box-shadow:inset 3px 0 0 ${col}"`:'';
+    return (cr?`<div class="carh"><i style="background:${col}"></i>${esc(cr.name)} <span class="hint mono">· ${(cr.dl/1e6).toFixed(4)} MHz · ${cr.mcc}/${cr.mnc} · portadora ${cr.carrier}</span></div>`:'')+[1,2,3,4].map(t=>{const n=ci*4+t,s=ST.timeslots[n];
+    if(s&&s.use==='MCCH')return `<div class="slot mcch"${col?` style="box-shadow:inset 3px 0 0 ${col}"`:''}><div class="n">TS${t}</div><div class="u">Control</div><div class="x">MCCH</div></div>`;
+    if(s)return `<div class="slot busy"${bs}><div class="n">TS${t} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${s.issi?flag(s):''}${esc(s.callsign)}</div><div class="x">TG ${esc(s.gssi)}</div></div>`;
+    return `<div class="slot"><div class="n">TS${t}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('')}).join('');
   if(ST.carriers&&ST.carriers.length)$('#mainCarrier').textContent=ST.carriers.length+' redes en el aire';
   // slots DMR
   const td=$('#tsDmr');td.hidden=md==='tetra';
@@ -1661,11 +1683,16 @@ function render(){
   homeLh();
   renderEvFull();
   // terminales
-  $('#termShort').innerHTML=online.slice(0,10).map(t=>`<div class="row"><div class="ico reg">●</div><div class="main">${flag(t)}<b>${esc(t.callsign)}</b>${t.net?` <span class="tagx net">${esc(t.net)}</span>`:''}<div class="sub">${sub2(t,'ISSI '+esc(t.issi))}</div></div>${bars(t.rssi)}<div class="time">${ago(t.last)}</div></div>`).join('')||'<div class="hint">Ningún terminal registrado</div>';
+  $('#termShort').innerHTML=online.slice(0,10).map(t=>`<div class="row"><div class="ico reg">●</div><div class="main">${flag(t)}<b>${esc(t.callsign)}</b>${netTag(t.net)}<div class="sub">${sub2(t,'ISSI '+esc(t.issi))}</div></div>${bars(t.rssi)}<div class="time">${ago(t.last)}</div></div>`).join('')||'<div class="hint">Ningún terminal registrado</div>';
   $('#termCount').textContent=online.length+' online / '+ST.terminals.length;
   termTable();
   spark();sys();if(lhOn())lhRender();
 }
+/* color de cada red (doble red): mismo color en timeslots, terminales, last heard y espectro */
+const NETC=['#3cc8ff','#2ee6a0','#ffa630'];
+function netIdx(n){const c=ST&&ST.carriers||[];return c.findIndex(x=>x.name===n)}
+function netCol(n){const i=netIdx(n);return i<0?null:NETC[i%NETC.length]}
+function netTag(n){if(!n)return'';const c=netCol(n);return ` <span class="tagx net"${c?` style="background:${c}26;color:${c}"`:''}>${esc(n)}</span>`}
 function bars(r){if(r==null)return '<span class="bars"></span>';const n=r>-65?4:r>-80?3:r>-95?2:1;
   return '<span class="bars">'+[4,7,10,14].map((h,i)=>`<i style="height:${h}px" class="${i<n?'on':''}"></i>`).join('')+'</span>'}
 function flag(o){if(!o||!o.cc)return '<span class="flag nf"></span>';
@@ -1766,7 +1793,9 @@ function sys(){const s=ST.system||{};hlRender();careRender();
   meter('#mMem',s.mem_pct,100,0,85);$('#tMem').textContent=(s.mem_pct??'—')+' %';
   meter('#mDisk',s.disk_pct,100,0,90);$('#tDisk').textContent=(s.disk_pct??'—')+' %';
   meter('#mTemp',s.temp_c,85,0,70);$('#tTemp').textContent=(s.temp_c!=null?s.temp_c.toFixed(1):'—')+' °C'}
-setInterval(()=>{const o=$('#onair');if(o._since){const d=$('#dur');if(d)d.textContent=(Date.now()/1000-o._since).toFixed(1)+' s'}},100);
+setInterval(()=>{const o=$('#onair');if(!o._since)return;const now=Date.now()/1000;
+  o.querySelectorAll('.oadur').forEach(e=>e.textContent=(now-e.dataset.since).toFixed(1)+' s');
+  o.querySelectorAll('.oabar i').forEach(e=>{const f=Math.min(1,(now-e.dataset.since)/e.dataset.tmo);e.style.width=(f*100).toFixed(1)+'%';e.classList.toggle('late',f>.8)})},100);
 
 /* ---------- formularios ---------- */
 function fillForms(){const c=CFG;svFill();mcFill();mxFill();ptFill();$('#sLat').value=c.station.lat||'';$('#sLon').value=c.station.lon||'';
@@ -1917,7 +1946,7 @@ let wfImg=null;
 function rfIn(m){$('#rfNone').hidden=true;
   if(m.type==='tx_quality')return rfQuality(m);if(m.type==='sdr_health')return rfHealth(m);
   if(m.type!=='tx_visual'||!$('#v-rf').classList.contains('on'))return;
-  $('#rfCf').textContent=m.center_freq_hz?(m.center_freq_hz/1e6).toFixed(3)+' MHz':'—';$('#rfSr').textContent=(m.sample_rate/1e3).toFixed(1)+' kS/s';
+  SPEC_CF=+m.center_freq_hz||0;$('#rfCf').textContent=m.center_freq_hz?(m.center_freq_hz/1e6).toFixed(3)+' MHz':'—';$('#rfSr').textContent=(m.sample_rate/1e3).toFixed(1)+' kS/s';
   $('#rfRms').textContent=(+m.rms_dbfs).toFixed(1)+' dBFS';$('#rfPk').textContent=(+m.peak_dbfs).toFixed(1)+' dBFS';
   const sp=(m.spectrum_db_tenths||[]).map(v=>v/10);if(sp.length)drawSpec(sp,m.sample_rate),drawWf(sp);
   drawConst(m.constellation_iq||[])}
@@ -1930,7 +1959,19 @@ function drawSpec(sp,sr){const[x,W,H]=cvx('#cvSpec'),L=28,B=18,w=W-L,h=H-B;x.cle
   const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'rgba(60,200,255,.35)');g.addColorStop(1,'rgba(60,200,255,0)');
   x.beginPath();sp.forEach((v,i)=>{const px=L+w*i/(sp.length-1),py=Math.min(h,Math.max(0,y(v)));i?x.lineTo(px,py):x.moveTo(px,py)});
   x.strokeStyle='#3cc8ff';x.lineWidth=1.5;x.stroke();x.lineTo(W,h);x.lineTo(L,h);x.closePath();x.fillStyle=g;x.fill();
-  x.setLineDash([3,3]);x.strokeStyle='#ffa630';x.beginPath();x.moveTo(L+w/2,0);x.lineTo(L+w/2,h);x.stroke();x.setLineDash([])}
+  x.setLineDash([3,3]);x.strokeStyle='#ffa630';x.beginPath();x.moveTo(L+w/2,0);x.lineTo(L+w/2,h);x.stroke();x.setLineDash([]);
+  specMarks(x,L,w,h,sr)}
+/* nombre y frecuencia de cada portadora, y dónde caen su imagen IQ y la intermodulación */
+let SPEC_CF=0;
+function specMarks(x,L,w,h,sr){const cs=ST&&ST.carriers||[];if(!cs.length||!SPEC_CF)return;
+  const span=sr/2,px=f=>L+w*((f-SPEC_CF)+span)/(2*span),inb=f=>Math.abs(f-SPEC_CF)<span*.98;
+  const mark=(f,col,label,dash,yy)=>{if(!inb(f))return;const X=px(f);x.save();x.strokeStyle=col;x.fillStyle=col;x.lineWidth=1;if(dash)x.setLineDash(dash);
+    x.beginPath();x.moveTo(X,yy+12);x.lineTo(X,h);x.stroke();x.setLineDash([]);x.font='bold 10px system-ui,sans-serif';const tw=x.measureText(label).width;
+    x.fillText(label,Math.max(L,Math.min(L+w-tw,X-tw/2)),yy+8);x.restore()};
+  cs.forEach((c,i)=>mark(c.dl,NETC[i%NETC.length],c.name+' '+(c.dl/1e6).toFixed(3),null,2));
+  cs.forEach((c,i)=>mark(2*SPEC_CF-c.dl,'rgba(255,90,110,.75)','imagen '+(i+1),[2,4],h*.42));
+  if(cs.length>1){const a=cs[0].dl,b=cs[1].dl;mark(2*a-b,'rgba(200,120,255,.8)','IMD',[1,3],h*.62);mark(2*b-a,'rgba(200,120,255,.8)','IMD',[1,3],h*.62)}
+  x.save();x.font='10px system-ui,sans-serif';x.fillStyle='#ffa630';x.fillText('LO',px(SPEC_CF)+3,h-4);x.restore()}
 function drawWf(sp){const c=$('#cvWf'),d=window.devicePixelRatio||1,r=c.getBoundingClientRect(),W=Math.round(r.width*d),H=Math.round(r.height*d);
   if(c.width!==W||c.height!==H){c.width=W;c.height=H;wfImg=null}const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);
   const row=Math.max(1,Math.round(2*d));x.drawImage(c,0,0,W,H-row,0,row,W,H-row);
@@ -2075,7 +2116,7 @@ function fmtWhen(t){const d=new Date(t*1000),n=new Date();const hm=d.toLocaleTim
 const modeTag=r=>['dmr','ysf','nxdn'].includes(r.mode)?`<span class="tagx ${r.mode}">${r.mode.toUpperCase()}</span> `:(MODE()!=='tetra'?'<span class="tagx tet">TETRA</span> ':'');
 const tgTxt=g=>/^\d+$/.test(String(g))?'TG '+g:String(g||'');
 const MODE=()=>((CFG||ST&&ST.config||{}).radio||{}).mode||'tetra';
-function lhRow(r,live){const src=modeTag(r)+(r.source==='red'?'<span class="tagx">RED</span>':'<span class="tagx rf">RF</span>')+(r.net?` <span class="tagx net">${esc(r.net)}</span>`:'');
+function lhRow(r,live){const src=modeTag(r)+(r.source==='red'?'<span class="tagx">RED</span>':'<span class="tagx rf">RF</span>')+netTag(r.net);
   const loc=[r.city,r.region,r.country].filter(Boolean).join(', ');
   return `<tr class="${live?'live':''}"><td class="mono hint">${live?'<span class="tagx air">EN EL AIRE</span>':fmtWhen(r.start)}</td><td>${flag(r)}<b>${esc(r.callsign)}</b><div class="hint mono" style="font-size:11px">${esc(r.issi)}</div></td>
     <td class="wrap">${esc(r.name||'')}</td><td class="wrap hint">${esc(loc)}</td><td class="mono">${esc(tgTxt(r.gssi))}</td>
@@ -2114,7 +2155,7 @@ function tmBadge(i){const c=(CFG||ST&&ST.config||{}).cell||{};
 function termTable(){const q=$('#tmQ').value.trim().toLowerCase();
   const L=ST.terminals.filter(t=>(TM_MODE==='all'||t.online)&&(!q||[t.callsign,t.name,t.issi,t.city,t.country].join(' ').toLowerCase().includes(q)));
   $('#termTable').innerHTML=L.map(t=>`<tr data-issi="${esc(t.issi)}" class="${t.issi===TM_SEL?'sel':''}"><td><span class="dot ${t.online?'ok':''}" style="display:inline-block" title="${t.online?'conectado':'desconectado'}"></span></td>
-    <td>${flag(t)}<b>${esc(t.callsign)}</b>${tmBadge(t.issi)}${t.net&&t.online?` <span class="tagx net">${esc(t.net)}</span>`:''}<div class="hint mono" style="font-size:11px">${esc(t.issi)}</div></td><td class="wrap">${esc(t.name||'')}</td>
+    <td>${flag(t)}<b>${esc(t.callsign)}</b>${tmBadge(t.issi)}${t.online?netTag(t.net):''}<div class="hint mono" style="font-size:11px">${esc(t.issi)}</div></td><td class="wrap">${esc(t.name||'')}</td>
     <td class="wrap hint">${esc([t.city,t.region,t.country].filter(Boolean).join(', '))}</td>
     <td>${t.online?bars(t.rssi):''} <span class="hint mono">${t.online?(t.rssi_dbfs!=null?t.rssi_dbfs+' dBFS':t.rssi!=null?t.rssi+' dBm':''):''}</span></td>
     <td class="hint">${fmtDay(t.first)}</td><td class="hint">${t.online?ago(t.last):fmtDay(t.last)}</td><td class="mono">${t.regs||0}</td></tr>`).join('')||'<tr><td colspan="8" class="hint">Ningún terminal</td></tr>';

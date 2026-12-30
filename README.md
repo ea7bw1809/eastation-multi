@@ -183,6 +183,9 @@ En **Red y perfiles → Diagnóstico de red**: conexión local (cable o Wi-Fi), 
 ### Re-registro tras una caída del core
 Opción en **Temporizadores**: cuando vuelve el enlace con el core, la BTS pide a cada walkie que se vuelva a registrar (D-LOCATION-UPDATE-COMMAND selectivo) para que no se quede en «local». Lo añade `tools/engine-lu.sh` al compilar el motor.
 
+### En el móvil como una app
+En el iPhone: abre el panel en Safari → Compartir → **Añadir a pantalla de inicio**. Queda con el icono EA y sin la barra del navegador (en Android, Chrome → Instalar app).
+
 ### Tema
 Arriba se elige el tema del panel: **Azul** (el de siempre), **Oscuro** (gris neutro) o **Claro**. Se guarda en cada navegador.
 
