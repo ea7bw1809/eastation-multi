@@ -157,6 +157,12 @@ En **Modo y DMR → Cambiar de modo desde el walkie**, casilla **Permitir apagar
 - TETRA: SDS `APAGAR` (o `SHUTDOWN`) al ISSI 9999.
 - DMR: llamada privada al número base + 3 (por defecto **9973**). NXDN: grupo base + 3. YSF: DG-ID de TX **93**.
 
+### RF KILL
+El botón **⏻ RF KILL** de la barra de arriba corta al momento toda la emisión: para la BTS TETRA, el repartidor del SXceiver (ea-sdrhub) y los MMDVM-IQ de todos los canales. El panel, el Brew y las pasarelas siguen funcionando. Mientras está puesto, nada vuelve a emitir: ni los vigilantes, ni los cambios de modo, ni al reiniciar la Pi. Se quita con el mismo botón (o con la franja roja) y todo vuelve a arrancar como estaba.
+
+### Tema
+Arriba se elige el tema del panel: **Azul** (el de siempre), **Oscuro** (gris neutro) o **Claro**. Se guarda en cada navegador.
+
 ### Idiomas
 El panel está en **español, inglés, portugués y alemán**. Se elige arriba a la derecha (se guarda en el navegador; la primera vez usa el idioma del navegador). Las traducciones están en `web/i18n.js`: el texto original del panel es español y se traduce al vuelo; lo que no esté en el diccionario se queda en español.
 

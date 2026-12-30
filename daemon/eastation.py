@@ -17,7 +17,7 @@ import threading, time, collections
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.3"
+VERSION = "0.9.4"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1848,6 +1848,7 @@ def build_engine_toml(cfg):
 def apply_engine(cfg):
     """Tras escribir el config: aplicarlo en caliente si el motor puede; si no, reiniciar la BTS."""
     unit = cfg.data["engine"]["unit"]
+    if rfkill_on(): return True, "Guardado. RF KILL activo: la BTS sigue sin emitir hasta que lo quites"
     if ENG and S.link_ok:
         try:
             ok, body = ENG.post("/api/config/reload", {})
@@ -2864,8 +2865,48 @@ def host_unit(n): return f"eastation-mmdvmhost@{n}.service"
 
 MODE_LOCK = threading.Lock()
 
+# ------------------------------------------------------------ RF KILL
+RFKILL_FLAG = "/var/lib/eastation/rfkill"
+DEMO_RFK = [False]
+
+def rfkill_on(): return os.path.exists(RFKILL_FLAG)
+
+def rf_units(cfg):
+    """Servicios que emiten: la BTS TETRA, el repartidor del SXceiver y los MMDVM-IQ (los MMDVM-Host
+    y las pasarelas no emiten nada, se quedan como están)."""
+    c = cfg.data
+    return [c["engine"]["unit"], DMR_UNITS["hub"]] + [iq_unit(n) for n in sorted(loaded_instances() | set(INST_NAMES))]
+
+def rfkill_set(cfg, on, why="panel"):
+    """Corta toda la emisión al momento (y no deja que nada la vuelva a arrancar) o la devuelve.
+    El corte sigue tras reiniciar la Pi hasta que se quite desde el panel."""
+    with MODE_LOCK:
+        units = rf_units(cfg)
+        if on:
+            os.makedirs(os.path.dirname(RFKILL_FLAG), exist_ok=True)
+            with open(RFKILL_FLAG, "w") as f: f.write(f"{int(time.time())} {why}\n")
+            for u in units: _run(["systemctl", "stop", u], 30)
+            _run(["systemctl", "mask", "--runtime"] + units, 30)
+            S.emit("alert", level="warn", what="rfkill", text=f"RF KILL: emisión cortada ({why})")
+            return True, "Emisión cortada: TETRA, DMR, YSF y NXDN sin RF"
+        try: os.remove(RFKILL_FLAG)
+        except OSError: pass
+        _run(["systemctl", "unmask", "--runtime"] + units, 30)
+    ok, msg = apply_mode(cfg)                                     # vuelve todo tal como estaba configurado
+    S.emit("engine", state="rfkill", text="RF KILL quitado: " + (msg if ok else "error: " + msg)[:160])
+    return ok, ("Emisión devuelta" if ok else msg)
+
+def rfkill_boot(cfg):
+    """Al arrancar con el corte puesto: los servicios ya se han lanzado solos, se vuelven a parar."""
+    if rfkill_on():
+        print("RF KILL activo: se para la emisión")
+        units = rf_units(cfg)
+        for u in units: _run(["systemctl", "stop", u], 30)
+        _run(["systemctl", "mask", "--runtime"] + units, 30)
+
 def apply_mode(cfg, new_mode=None):
     """Cambia el modo de radio (de uno en uno: el vigilante no toca nada mientras tanto)."""
+    if rfkill_on(): return False, "RF KILL activo: quítalo primero (botón RF KILL de arriba)"
     with MODE_LOCK:
         return _apply_mode(cfg, new_mode)
 
@@ -2890,7 +2931,7 @@ class MmdvmWatchdog:
 
     def tick(self):
         c = self.cfg.data; mode = radio_mode(c)
-        if mode == "tetra" or not MODE_LOCK.acquire(blocking=False): return
+        if mode == "tetra" or rfkill_on() or not MODE_LOCK.acquire(blocking=False): return
         try:
             insts = mm_instances(c, mode); mm = mm_modes(c); hub = uses_hub(c, mode)
             if hub and engine_status(DMR_UNITS["hub"]) not in ("active", "activating"):
@@ -3469,6 +3510,7 @@ class BrewGuard:
 
     def tick(self):
         c = self.cfg.data; net = c.get("network") or {}; now = time.time()
+        if rfkill_on(): self.down_since = None; return
         if not net.get("core_host") or not engine_wanted(c) or engine_status(c["engine"]["unit"]) != "active":
             self.down_since = None; return
         sync = time_synced()
@@ -3860,6 +3902,7 @@ class Handler(BaseHTTPRequestHandler):
             snap["radioid"] = RID.info() if RID else None
             snap["health"] = HL.info() if HL else None
             snap["care"] = CARE.status()
+            snap["rfkill"] = DEMO_RFK[0] if self.demo else rfkill_on()
             if UPD:
                 ui = UPD.info(); snap["update"] = {"available": ui["available"], "engine": ui["engine"]["available"]}
             else: snap["update"] = None
@@ -4522,6 +4565,12 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/reboot":
             if not self.demo: subprocess.Popen(["systemctl", "reboot"])
             return self._send(200, {"ok": True})
+        if p == "/api/rfkill":
+            on = bool(body.get("on"))
+            if self.demo:
+                DEMO_RFK[0] = on; return self._send(200, {"ok": True, "msg": "demo: RF KILL " + ("puesto" if on else "quitado")})
+            ok, msg = rfkill_set(self.cfg, on)
+            return self._send(200 if ok else 500, {"ok": ok, "msg": msg})
         if p == "/api/poweroff":
             S.emit("engine", state="apagar", text="Apagando la Raspberry")
             if not self.demo: subprocess.Popen(["systemctl", "poweroff"])
@@ -4589,6 +4638,7 @@ def main():
         threading.Thread(target=boot_apply, daemon=True).start()
     if not a.demo: threading.Thread(target=MmdvmWatchdog(cfg).loop, daemon=True).start()
     if not a.demo:
+        rfkill_boot(cfg)
         ensure_engine_time_dropin()
         threading.Thread(target=BrewGuard(cfg).loop, daemon=True).start()
     if not a.demo and not engine_wanted(cfg.data) and engine_status(cfg.data["engine"]["unit"]) == "active":

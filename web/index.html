@@ -361,6 +361,36 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
   main{padding:14px 12px 40px}
 }
 @media(prefers-reduced-motion:reduce){#side{transition:none}}
+/* ===== temas: oscuro (gris neutro) y claro; el de siempre es «azul» ===== */
+html[data-theme=dark]{--bg:#0f1114;--side:#14171b;--card:#1a1e23;--card2:#22272e;--line:#2d333b;--tx:#e6e8eb;--mut:#a0a7b1;--dim:#6b737e;
+  --acc:#4fb3ff;--acc2:#6c8cff;--edge:#353c45;--edge2:#2a3038}
+html[data-theme=dark] body{background:var(--bg)}
+html[data-theme=dark] input,html[data-theme=dark] select,html[data-theme=dark] textarea{background:#101215}
+html[data-theme=dark] .cv{background:#0c0e10}
+html[data-theme=dark] .card:hover{border-color:#4a525c}
+html[data-theme=light]{color-scheme:light;--bg:#f3f5f8;--side:#ffffff;--card:#ffffff;--card2:#eef1f6;--line:#d5dbe5;--tx:#18202e;--mut:#4f5b70;--dim:#7a8597;
+  --acc:#0a72c2;--acc2:#3d55c8;--warn:#b86a00;--bad:#d42c48;--ok:#178a46;--edge:#d0d7e2;--edge2:#e1e6ee}
+html[data-theme=light] body{background:var(--bg)}
+html[data-theme=light] input,html[data-theme=light] select,html[data-theme=light] textarea{background:#fff;color:var(--tx)}
+html[data-theme=light] .cv{background:#eef2f7}
+html[data-theme=light] .card:hover{border-color:#b9c3d2}
+html[data-theme=light] #nav button{color:#2a3446}
+html[data-theme=light] #nav button:hover,html[data-theme=light] #nav button.on{color:#0b1220}
+html[data-theme=light] #nav button i{color:#c77a1c}
+html[data-theme=light] #nav button.on i{color:#d97a00}
+html[data-theme=light] .rclk .t,html[data-theme=light] .ring .w span,html[data-theme=light] .rbig div b,html[data-theme=light] .mode b{color:var(--tx);text-shadow:none}
+html[data-theme=light] .ring .bg{stroke:rgba(0,0,0,.08)}
+html[data-theme=light] .hb .tr{background:rgba(0,0,0,.06)}
+html[data-theme=light] pre.log{background:#eef1f6;color:#1d2533}
+html[data-theme=light] #termTable tr:hover td{background:rgba(0,0,0,.03)}
+html[data-theme=light] .tagx.net{color:#9a5a00}
+html[data-theme=light] .btn.p{color:#fff}
+html[data-theme=light] .lhbar .seg button.on,html[data-theme=light] #tmH button.on{color:#fff}
+html[data-theme=light] #side .logo svg{filter:none}
+/* RF KILL */
+#rfBtn{cursor:pointer;font-weight:800;letter-spacing:.6px;color:var(--bad);border-color:var(--bad);background:transparent}
+#rfBtn.on{color:#fff;background:var(--bad);animation:pulse 1.2s infinite}
+#rfBar{background:var(--bad);color:#fff;text-align:center;font-weight:700;padding:7px 12px;font-size:13px;cursor:pointer}
 </style>
 <script src="i18n.js"></script>
 <script>
@@ -385,6 +415,7 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
     new MutationObserver(ms=>{for(const m of ms){if(m.type==='childList')m.addedNodes.forEach(walk);else if(m.type==='characterData')walk(m.target);else walk(m.target)}})
       .observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['placeholder','title']})})})();
 </script>
+<script>try{var t=localStorage.getItem('eaTheme');if(t&&t!=='blue')document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
 <aside id="side">
@@ -437,8 +468,11 @@ span.ok,b.ok{color:var(--ok)}span.warn{color:var(--warn)}b.crit,span.crit{color:
   <span class="chip" id="brewChip" hidden><span class="dot" id="brewDot"></span>Brew</span>
   <span class="chip"><span class="dot" id="engDot"></span><span id="engTxt">—</span></span>
   <select class="chip notr" id="langSel" title="Idioma" style="padding:4px 8px;cursor:pointer"></select>
+  <button class="chip" id="rfBtn" title="Corta toda la emisión (TETRA, DMR, YSF, NXDN) al momento">⏻ RF KILL</button>
+  <select class="chip" id="themeSel" title="Tema" style="padding:4px 8px;cursor:pointer"><option value="blue">🎨 Azul</option><option value="dark">🌙 Oscuro</option><option value="light">☀ Claro</option></select>
   <span class="chip mono" id="clock">--:--:--</span>
 </header>
+<div id="rfBar" hidden title="Pulsa para devolver la emisión">⏻ RF KILL activo: la estación no emite. Pulsa aquí para devolver la emisión</div>
 <div id="emBox" hidden role="alertdialog" aria-live="assertive"></div>
 <div class="cwrap">
 <main>
@@ -1540,7 +1574,7 @@ function onEvent(ev){
 /* ---------- render ---------- */
 function render(){
   if(!ST)return;const c=CFG||ST.config;
-  const eng=ST.engine,md=MODE();
+  const eng=ST.engine,md=MODE();rfShow(ST.rfkill);
   $$('.tetraOff').forEach(x=>x.hidden=md!=='dmr');
   if(md==='dmr'){$('#engTxt').textContent='Modo MMDVM';$('#engDot').className='dot ok'}
   else if(eng!=='active'&&eng!=='demo'&&!((c.rf||{}).enabled)&&!((c.multicell||{}).enabled)){$('#engTxt').textContent='Radio desactivada';$('#engDot').className='dot warn'}
@@ -1949,14 +1983,29 @@ function payload(kind){
     return{cell,advanced:{extra_toml:$('#ajExtra').value}}}
   if(kind==='station')return{apply:false,station:{name:$('#sName').value,callsign:$('#sCs').value.toUpperCase(),location:$('#sLoc').value,lat:+$('#sLat').value||0,lon:+$('#sLon').value||0}};
 }
+
+/* ---- tema ---- */
+(function(){const sel=$('#themeSel');let t='blue';try{t=localStorage.getItem('eaTheme')||'blue'}catch(e){}
+  sel.value=t;sel.onchange=()=>{const v=sel.value;if(v==='blue')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=v;
+    try{localStorage.setItem('eaTheme',v)}catch(e){}}})();
+/* ---- RF KILL ---- */
+let RFK=false;
+function rfShow(on){RFK=!!on;$('#rfBtn').classList.toggle('on',RFK);$('#rfBtn').textContent=RFK?'⏻ RF CORTADA':'⏻ RF KILL';$('#rfBar').hidden=!RFK}
+async function rfToggle(){
+  if(!RFK){if(!confirm('¿Cortar TODA la emisión ahora? (TETRA, DMR, YSF y NXDN). Sigue cortada aunque reinicies, hasta que la devuelvas.'))return;
+    if(await post('/api/rfkill',{on:true}))rfShow(true)}
+  else{if(!confirm('¿Devolver la emisión? Se vuelve a arrancar todo como estaba.'))return;
+    toast('Devolviendo la emisión…');if(await post('/api/rfkill',{on:false}))rfShow(false)}}
+$('#rfBtn').onclick=rfToggle;$('#rfBar').onclick=rfToggle;
 async function post(url,body){
   if(DEMO){applyLocal(url,body);toast('Demo: cambio aplicado solo en pantalla');return true}
   if(!AUTH){pending=[url,body];$('#login').classList.add('on');return false}
   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Basic '+AUTH},body:JSON.stringify(body)});
   if(r.status===401){AUTH=null;pending=[url,body];$('#login').classList.add('on');return false}
   const j=await r.json().catch(()=>({}));window.LASTJ=j;toast(j.ok?(/pero falta/.test(j.msg||'')?'⚠ '+j.msg:'Hecho ✓'):'Error: '+(j.msg||j.error||r.status));
-  if(j.ok&&/config|calibration|profiles/.test(url)){CFG=null;fetchState()}return j.ok}
+  if(j.ok&&/config|calibration|profiles/.test(url)){CFG=null;fetchState()}if(/rfkill/.test(url))fetchState();return j.ok}
 function applyLocal(url,b){
+  if(url.includes('rfkill')){ST.rfkill=!!b.on;return}
   if(url.includes('profiles')){const L=CFG.profiles;
     if(url.endsWith('delete'))CFG.profiles=L.filter(p=>p.id!==b.id);
     if(url.endsWith('save')){const p={...b.profile};if(!p.id){p.id=p.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+Date.now()%1000;L.push(p)}
