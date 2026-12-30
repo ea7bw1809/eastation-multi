@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.9"
+VERSION = "0.9.10"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -405,7 +405,13 @@ class Updater:
         e = dict(self.eng); loc = self.engine_local()
         e.update(local=loc[:7], remote=(e["remote"] or "")[:7] or None, installed=os.path.isfile(self.ENGINE),
                  can_rollback=os.path.isfile(self.ENGINE + ".prev"))
-        e["available"] = bool(self.eng["remote"]) and self.eng["remote"] != loc
+        # el mismo commit de Bost FlowStation puede venir recompilado con arreglos de EA Station
+        # (tools/engine-*.sh): también hay motor nuevo si el binario publicado es más reciente
+        try:
+            with open(self.ENGINE + ".date") as f: ldate = f.read().strip()
+        except OSError: ldate = ""
+        rdate = self.eng.get("date") or ""
+        e["available"] = bool(self.eng["remote"]) and (self.eng["remote"] != loc or (bool(rdate) and rdate != ldate))
         return e
 
     def _get_plain(self, url, timeout=60):
@@ -462,6 +468,7 @@ class Updater:
                         except OSError: pass
                 os.replace(new, self.ENGINE)
                 with open(self.ENGINE + ".commit", "w") as f: f.write(sha)
+                with open(self.ENGINE + ".date", "w") as f: f.write(self.eng.get("date") or "")
                 label = "el motor " + sha[:7]
             S.emit("config", text=f"Motor TETRA: instalado {label}")
             if engine_wanted(self.cfg.data) and radio_mode(self.cfg.data) != "dmr":
