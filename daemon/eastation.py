@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.6"
+VERSION = "0.9.7"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1330,7 +1330,7 @@ class State:
             if old and old.get("issi") == str(issi):      # mismo que ya hablaba: seguir el tramo
                 self.segs[ts] = old; old = None
             else:
-                self.segs[ts] = dict(slot, ts=ts, since=now)
+                self.segs[ts] = dict(slot, ts=(ts - 1) % 4 + 1, since=now)
         if old and LH: LH.add(old, now)
         return inf
 
@@ -1357,28 +1357,35 @@ class State:
         if TDB and snap: TDB.save(snap)
         self.emit("deregister", issi=str(issi), callsign=self.who(issi)[0])
 
-    def call_start(self, issi, gssi, ts=None, source="rf"):
+    def set_carriers(self, n):
+        """Huecos de timeslot para n portadoras: claves 1-4 (principal), 5-8 (segunda), 9-12…; 1, 5, 9 = MCCH."""
+        with self.lock:
+            for k in range(5, 4 * max(1, n) + 1): self.timeslots.setdefault(k, {"use": "MCCH"} if k % 4 == 1 else None)
+            for k in [k for k in self.timeslots if k > 4 * max(1, n)]: self.timeslots.pop(k, None)
+
+    def call_start(self, issi, gssi, ts=None, source="rf", net=""):
         inf = self.info(issi) if issi else {"callsign": "Red"}; cs = inf["callsign"]
         with self.lock:
             if ts is None:
                 ts = next((n for n in (2, 3, 4) if self.timeslots[n] is None), 2)
             self.timeslots[ts] = {"use": "voz", "issi": str(issi or ""), "callsign": cs,
-                                  "gssi": str(gssi or "?"), "since": time.time(), "source": source,
+                                  "gssi": str(gssi or "?"), "since": time.time(), "source": source, "net": net or "",
                                   **{k: inf[k] for k in self.PUBLIC if k in inf}}
             self.calls_today += 1
             self.activity[-1] += 1
             if issi and str(issi) in self.terminals:
                 self.terminals[str(issi)]["last"] = time.time()
             old = self.segs.pop(ts, None)
-            self.segs[ts] = dict(self.timeslots[ts], ts=ts)
+            self.segs[ts] = dict(self.timeslots[ts], ts=(ts - 1) % 4 + 1)
         if old and LH: LH.add(old, time.time())
         self.emit("call_start", issi=str(issi or ""), callsign=cs, gssi=str(gssi or "?"), ts=ts, source=source)
 
-    def call_end(self, gssi=None, issi=None):
+    def call_end(self, gssi=None, issi=None, key=None):
         with self.lock:
             hit = None
-            for n in (2, 3, 4):
+            for n in ([key] if key in self.timeslots else [k for k in sorted(self.timeslots) if k % 4 != 1]):
                 s = self.timeslots[n]
+                if s and s.get("use") == "MCCH": continue
                 if s and (gssi is None or s["gssi"] in (str(gssi), "?")):
                     hit = (n, s); self.timeslots[n] = None; break
         if hit:
@@ -3445,6 +3452,14 @@ class EngineLink:
                 S.emerg_add(e.get("issi"), "estado", e.get("dest_ssi"), time.time() - float(e.get("started_secs_ago") or 0))
             for i in [k for k, v in S.emerg.items() if v["kind"] == "estado" and k not in live]: S.emerg_del(i, "motor")
             return
+        if t == "ms_cell":
+            nm = multinet_names(self.cfg.data)
+            with S.lock:
+                tt = S.terminals.get(str(m.get("issi")))
+                if tt:
+                    tt["cell"] = int(m.get("cell") or 0)
+                    tt["net"] = nm[tt["cell"]] if nm and tt["cell"] < len(nm) else ""
+            return
         if t == "ms_registered":
             S.register(m["issi"])
             if str(m["issi"]) in {str(x) for x in self.cfg.data["cell"].get("issi_blocklist", [])}:
@@ -3461,11 +3476,13 @@ class EngineLink:
             ts = int(m.get("ts") or 0); ts = ts if ts in (2, 3, 4) else None
             issi = m.get("caller_issi") or None
             src = "rf" if issi and S.terminals.get(str(issi), {}).get("online") else "red"
-            S.call_start(issi, m.get("gssi"), ts, src)
+            cell, net = multinet_cell_of(self.cfg.data, m.get("carrier_num"))
+            if ts and cell: ts += 4 * cell
+            S.call_start(issi, m.get("gssi") or m.get("called_issi"), ts, src, net)
             if int(m.get("priority") or 0) >= 15 and issi:   # llamada de emergencia (prioridad 15)
                 S.emerg_add(issi, "llamada", m.get("gssi") or m.get("called_issi"))
             with S.lock:
-                n = next((k for k, v in S.timeslots.items() if v and v.get("gssi") == str(m.get("gssi"))), None)
+                n = ts if ts else next((k for k, v in S.timeslots.items() if v and v.get("gssi") == str(m.get("gssi"))), None)
                 S.calls[m.get("call_id")] = (n, str(m.get("gssi")))
         elif t == "speaker_changed":
             info = S.calls.get(m.get("call_id"))
@@ -3476,7 +3493,7 @@ class EngineLink:
                 S.emit("speaker", issi=issi, callsign=cs, gssi=info[1], ts=info[0])
         elif t == "call_ended":
             info = S.calls.pop(m.get("call_id"), None)
-            S.call_end(info[1] if info else None)
+            S.call_end(info[1] if info else None, key=info[0] if info else None)
         elif t == "sds_log":
             if m.get("direction") == "rx" and int(m.get("protocol_id") or 0) == 10:   # posición LIP
                 g = LIP_RE.search(m.get("text") or "")
@@ -3949,6 +3966,8 @@ class Handler(BaseHTTPRequestHandler):
             snap["health"] = HL.info() if HL else None
             snap["care"] = CARE.status()
             snap["rfkill"] = DEMO_RFK[0] if self.demo else rfkill_on()
+            snap["carriers"] = multinet_carriers(self.cfg.data)
+            S.set_carriers(len(snap["carriers"]) or 1); snap["timeslots"] = dict(S.timeslots)
             snap["multicore"] = (DEMO_MUX if self.demo else brewmux_status()) if multicore_active(self.cfg.data) else None
             if UPD:
                 ui = UPD.info(); snap["update"] = {"available": ui["available"], "engine": ui["engine"]["available"]}
@@ -5038,6 +5057,29 @@ def multinet_cells(c):
         except (TypeError, ValueError): continue
         seen.add(k); out.append((p, dl))
     return out[:MULTINET_MAX]
+
+def multinet_names(c):
+    """Nombre de la red de cada celda (0 = principal) si hay varias redes; si no, []."""
+    cells = multinet_cells(c)
+    if not cells: return []
+    ap = next((p for p in c.get("profiles") or [] if p["id"] == c.get("active_profile")), None)
+    return [ap["name"] if ap else "principal"] + [p["name"] for p, _ in cells]
+
+def multinet_carriers(c):
+    """[{name, mcc, mnc, carrier, dl}] de cada portadora (solo con varias redes)."""
+    cells = multinet_cells(c)
+    if not cells: return []
+    off = int(c["cell"]["freq_offset"]); car = lambda dl: int(round((dl - off - 400_000_000) / 25_000))
+    nm = multinet_names(c); n = c["network"]; dl0 = int(c["rf"]["dl_freq_hz"])
+    return [{"name": nm[0], "mcc": int(n["mcc"]), "mnc": int(n["mnc"]), "carrier": car(dl0), "dl": dl0}] + \
+           [{"name": nm[i + 1], "mcc": int(p["mcc"]), "mnc": int(p["mnc"]), "carrier": car(dl), "dl": dl} for i, (p, dl) in enumerate(cells)]
+
+def multinet_cell_of(c, carrier_num):
+    """(celda, nombre de red) de la portadora de una llamada; (0, "") sin varias redes."""
+    cs = multinet_carriers(c)
+    for i, x in enumerate(cs):
+        if carrier_num is not None and int(carrier_num) == x["carrier"]: return i, x["name"]
+    return 0, (cs[0]["name"] if cs else "")
 
 def multinet_plan(c, cells):
     """(Fs, centro TX, centro RX) comunes a todas las portadoras."""

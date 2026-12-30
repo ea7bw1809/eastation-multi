@@ -388,6 +388,8 @@ html[data-theme=light] .btn.p{color:#fff}
 html[data-theme=light] .lhbar .seg button.on,html[data-theme=light] #tmH button.on{color:#fff}
 html[data-theme=light] #side .logo svg{filter:none}
 /* varios cores */
+.ts .carh{grid-column:1/-1;font-weight:700;font-size:12.5px;margin-top:6px}
+.ts .carh:first-child{margin-top:0}
 .mxrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:end;margin-bottom:8px}
 .mxrow label{min-width:0}.mxrow select,.mxrow input{width:100%}
 @media(max-width:640px){.mxrow{grid-template-columns:minmax(0,1fr) auto}.mxrow label:nth-child(2){grid-column:1/2}}
@@ -472,11 +474,11 @@ html[data-theme=light] #side .logo svg{filter:none}
   <span class="chip" id="brewChip" hidden><span class="dot" id="brewDot"></span>Brew</span>
   <span class="chip"><span class="dot" id="engDot"></span><span id="engTxt">—</span></span>
   <select class="chip notr" id="langSel" title="Idioma" style="padding:4px 8px;cursor:pointer"></select>
-  <button class="chip" id="rfBtn" title="Corta toda la emisión (TETRA, DMR, YSF, NXDN) al momento">⏻ RF KILL</button>
+  <button class="chip" id="rfBtn" title="Corta toda la emisión (TETRA, DMR, YSF, NXDN) al momento">🛑 RF KILL</button>
   <select class="chip" id="themeSel" title="Tema" style="padding:4px 8px;cursor:pointer"><option value="blue">🎨 Azul</option><option value="dark">🌙 Oscuro</option><option value="light">☀ Claro</option></select>
   <span class="chip mono" id="clock">--:--:--</span>
 </header>
-<div id="rfBar" hidden title="Pulsa para devolver la emisión">⏻ RF KILL activo: la estación no emite. Pulsa aquí para devolver la emisión</div>
+<div id="rfBar" hidden title="Pulsa para devolver la emisión">🛑 RF KILL activo: la estación no emite. Pulsa aquí para devolver la emisión</div>
 <div id="emBox" hidden role="alertdialog" aria-live="assertive"></div>
 <div class="cwrap">
 <main>
@@ -1615,7 +1617,7 @@ function render(){
   const live=Object.entries(ST.timeslots).find(([n,s])=>s&&s.use==='voz');const oa=$('#onair');
   if(live){const s=live[1];oa.classList.add('live');
     oa.innerHTML=`<span class="tag ${s.source==='red'?'red':''}">${s.source==='red'?'RED':'EN EL AIRE'}</span>
-    <div class="hint">TS${live[0]} · ${s.source==='red'?'llamada entrante de red':'transmisión local RF'}</div>
+    <div class="hint">TS${(live[0]-1)%4+1}${s.net?' · '+esc(s.net):''} · ${s.source==='red'?'llamada entrante de red':'transmisión local RF'}</div>
     <div class="cs">${s.issi?flag(s):''}${esc(s.callsign)}</div>
     ${whoTxt(s)?`<div class="who">${esc(whoTxt(s))}</div>`:''}
     <div class="meta"><span>TG <b>${esc(s.gssi)}</b></span><span>ISSI <b>${esc(s.issi||'—')}</b></span><span>Duración <b id="dur">0.0 s</b></span></div>
@@ -1624,10 +1626,12 @@ function render(){
     oa._since=s.since;
   }else{oa.classList.remove('live');oa._since=null;oa.innerHTML='<div class="idle">Canal libre · esperando tráfico</div>'}
   // timeslots
-  $('#ts').innerHTML=[1,2,3,4].map(n=>{const s=ST.timeslots[n];
-    if(s&&s.use==='MCCH')return `<div class="slot mcch"><div class="n">TS${n}</div><div class="u">Control</div><div class="x">MCCH</div></div>`;
-    if(s)return `<div class="slot busy"><div class="n">TS${n} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${s.issi?flag(s):''}${esc(s.callsign)}</div><div class="x">TG ${esc(s.gssi)}</div></div>`;
-    return `<div class="slot"><div class="n">TS${n}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('');
+  const CAR=ST.carriers&&ST.carriers.length?ST.carriers:[null];
+  $('#ts').innerHTML=CAR.map((cr,ci)=>(cr?`<div class="carh">${esc(cr.name)} <span class="hint mono">· ${(cr.dl/1e6).toFixed(4)} MHz · ${cr.mcc}/${cr.mnc} · portadora ${cr.carrier}</span></div>`:'')+[1,2,3,4].map(t=>{const n=ci*4+t,s=ST.timeslots[n];
+    if(s&&s.use==='MCCH')return `<div class="slot mcch"><div class="n">TS${t}</div><div class="u">Control</div><div class="x">MCCH</div></div>`;
+    if(s)return `<div class="slot busy"><div class="n">TS${t} · ${s.source==='red'?'RED':'RF'}</div><div class="u">${s.issi?flag(s):''}${esc(s.callsign)}</div><div class="x">TG ${esc(s.gssi)}</div></div>`;
+    return `<div class="slot"><div class="n">TS${t}</div><div class="u" style="color:var(--dim)">Libre</div><div class="x">—</div></div>`}).join('')).join('');
+  if(ST.carriers&&ST.carriers.length)$('#mainCarrier').textContent=ST.carriers.length+' redes en el aire';
   // slots DMR
   const td=$('#tsDmr');td.hidden=md==='tetra';
   if(md!=='tetra')td.innerHTML=mmCards();
@@ -1635,7 +1639,7 @@ function render(){
   homeLh();
   renderEvFull();
   // terminales
-  $('#termShort').innerHTML=online.slice(0,10).map(t=>`<div class="row"><div class="ico reg">●</div><div class="main">${flag(t)}<b>${esc(t.callsign)}</b><div class="sub">${sub2(t,'ISSI '+esc(t.issi))}</div></div>${bars(t.rssi)}<div class="time">${ago(t.last)}</div></div>`).join('')||'<div class="hint">Ningún terminal registrado</div>';
+  $('#termShort').innerHTML=online.slice(0,10).map(t=>`<div class="row"><div class="ico reg">●</div><div class="main">${flag(t)}<b>${esc(t.callsign)}</b>${t.net?` <span class="tagx net">${esc(t.net)}</span>`:''}<div class="sub">${sub2(t,'ISSI '+esc(t.issi))}</div></div>${bars(t.rssi)}<div class="time">${ago(t.last)}</div></div>`).join('')||'<div class="hint">Ningún terminal registrado</div>';
   $('#termCount').textContent=online.length+' online / '+ST.terminals.length;
   termTable();
   spark();sys();if(lhOn())lhRender();
@@ -2005,7 +2009,7 @@ function payload(kind){
     try{localStorage.setItem('eaTheme',v)}catch(e){}}})();
 /* ---- RF KILL ---- */
 let RFK=false;
-function rfShow(on){RFK=!!on;$('#rfBtn').classList.toggle('on',RFK);$('#rfBtn').textContent=RFK?'⏻ RF CORTADA':'⏻ RF KILL';$('#rfBar').hidden=!RFK}
+function rfShow(on){RFK=!!on;$('#rfBtn').classList.toggle('on',RFK);$('#rfBtn').textContent=RFK?'🛑 RF CORTADA':'🛑 RF KILL';$('#rfBar').hidden=!RFK}
 async function rfToggle(){
   if(!RFK){if(!confirm('¿Cortar TODA la emisión ahora? (TETRA, DMR, YSF y NXDN). Sigue cortada aunque reinicies, hasta que la devuelvas.'))return;
     if(await post('/api/rfkill',{on:true}))rfShow(true)}
@@ -2083,7 +2087,7 @@ function tmBadge(i){const c=(CFG||ST&&ST.config||{}).cell||{};
 function termTable(){const q=$('#tmQ').value.trim().toLowerCase();
   const L=ST.terminals.filter(t=>(TM_MODE==='all'||t.online)&&(!q||[t.callsign,t.name,t.issi,t.city,t.country].join(' ').toLowerCase().includes(q)));
   $('#termTable').innerHTML=L.map(t=>`<tr data-issi="${esc(t.issi)}" class="${t.issi===TM_SEL?'sel':''}"><td><span class="dot ${t.online?'ok':''}" style="display:inline-block" title="${t.online?'conectado':'desconectado'}"></span></td>
-    <td>${flag(t)}<b>${esc(t.callsign)}</b>${tmBadge(t.issi)}<div class="hint mono" style="font-size:11px">${esc(t.issi)}</div></td><td class="wrap">${esc(t.name||'')}</td>
+    <td>${flag(t)}<b>${esc(t.callsign)}</b>${tmBadge(t.issi)}${t.net&&t.online?` <span class="tagx net">${esc(t.net)}</span>`:''}<div class="hint mono" style="font-size:11px">${esc(t.issi)}</div></td><td class="wrap">${esc(t.name||'')}</td>
     <td class="wrap hint">${esc([t.city,t.region,t.country].filter(Boolean).join(', '))}</td>
     <td>${t.online?bars(t.rssi):''} <span class="hint mono">${t.online?(t.rssi_dbfs!=null?t.rssi_dbfs+' dBFS':t.rssi!=null?t.rssi+' dBm':''):''}</span></td>
     <td class="hint">${fmtDay(t.first)}</td><td class="hint">${t.online?ago(t.last):fmtDay(t.last)}</td><td class="mono">${t.regs||0}</td></tr>`).join('')||'<tr><td colspan="8" class="hint">Ningún terminal</td></tr>';
