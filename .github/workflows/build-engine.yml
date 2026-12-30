@@ -29,7 +29,7 @@ jobs:
         if: steps.chk.outputs.build == 'yes'
         run: |
           apt-get update
-          apt-get install -y git curl build-essential pkg-config cmake clang libssl-dev libsoapysdr-dev
+          apt-get install -y git curl build-essential pkg-config cmake clang libssl-dev libsoapysdr-dev python3
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
       - name: Compilar bluestation-bs
         if: steps.chk.outputs.build == 'yes'
@@ -37,6 +37,7 @@ jobs:
           . "$HOME/.cargo/env"
           git clone --depth 1 -b main https://github.com/Aitorrio/bost-flowstation.git /tmp/bs
           cd /tmp/bs && sh "$GITHUB_WORKSPACE/tools/engine-name.sh" /tmp/bs
+          sh "$GITHUB_WORKSPACE/tools/engine-evm.sh" /tmp/bs
           cargo build --release -p bluestation-bs
           cp target/release/bluestation-bs "$GITHUB_WORKSPACE/bluestation-bs-arm64"
           git -C /tmp/bs rev-parse HEAD > "$GITHUB_WORKSPACE/bluestation-bs-arm64.commit"
