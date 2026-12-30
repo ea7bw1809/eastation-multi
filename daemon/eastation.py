@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.7"
+VERSION = "0.9.8"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -5086,8 +5086,24 @@ def multinet_plan(c, cells):
     dl0 = int(c["rf"]["dl_freq_hz"]); dx = int(c["rf"]["duplex_hz"])
     dls = [dl0] + [d for _, d in cells]
     fs = int(c["rf"].get("sample_rate") or 0) or 600000
-    ctx = int(round((min(dls) + max(dls)) / 2 / 1000) * 1000)
-    return fs, ctx, ctx + dx
+    return fs, multinet_center(dls, fs), multinet_center(dls, fs) + dx
+
+def multinet_center(dls, fs=600000):
+    """Centro (LO) del SXceiver para varias portadoras. No vale el punto medio: con dos portadoras
+    simétricas, la imagen IQ de cada una cae justo encima de la otra (el desequilibrio IQ del SX
+    deja la imagen a unos -20 dBc) y sube el EVM. Se busca el centro más cercano al punto medio que:
+    deja la imagen (2·LO - f) de cada portadora a 25 kHz o más de todas, deja el LO (fuga de
+    portadora) a 20 kHz o más de todas y las mete todas dentro de ±(Fs/2 - 40 kHz)."""
+    mid = (min(dls) + max(dls)) / 2; lim = fs / 2 - 40_000
+    best = None
+    for k in range(0, 300):
+        for cand in ((mid + k * 1000, mid - k * 1000) if k else (mid,)):
+            cand = int(round(cand / 1000) * 1000)
+            if any(abs(f - cand) > lim or abs(f - cand) < 20_000 for f in dls): continue
+            if any(abs((2 * cand - f) - g) < 25_000 for f in dls for g in dls): continue
+            best = cand; break
+        if best is not None: break
+    return best if best is not None else int(round(mid / 1000) * 1000)
 
 def multicore_cores(c):
     """Cores adicionales válidos (perfil existente, distinto del activo y con grupos)."""
