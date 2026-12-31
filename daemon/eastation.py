@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.16"
+VERSION = "0.9.17"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1121,7 +1121,10 @@ DEFAULT_CFG = {
                # las llamadas de un grupo tras un rato sin ellas); 0 = no
                "reregister_minutes": 30,
                # tras una caída del core, pedir a cada walkie que se vuelva a registrar
-               "lu_after_outage": True},
+               "lu_after_outage": True,
+               # tras reiniciar el motor, pedir a los walkies conocidos que se vuelvan a registrar
+               # ([recovery] del motor: guarda la lista en disco y la repasa al arrancar)
+               "recover_after_restart": True},
     "brew_features": {"feature_sds_enabled": True, "feature_rssi_export": True},
     "advanced": {"extra_toml": ""},
     # acceso interno al panel del motor (solo 127.0.0.1) para leer eventos y datos RF
@@ -1645,7 +1648,7 @@ def _tv(v):
     if isinstance(v, (list, tuple)): return "[" + ", ".join(_tv(x) for x in v) + "]"
     return json.dumps(str(v), ensure_ascii=False)
 
-TIMER_BOOL = ("release_group_on_same_speaker_retake", "lu_after_outage")
+TIMER_BOOL = ("release_group_on_same_speaker_retake", "lu_after_outage", "recover_after_restart")
 
 def effective_timers(c):
     """Temporizadores comunes + los que sobrescribe el perfil activo."""
@@ -1806,6 +1809,8 @@ def _rereg(tm):
     v = int(tm.get("reregister_minutes") or 0)
     return 0 if v <= 0 else max(10, min(600, v))
 
+RECOVERY_CACHE = "/var/lib/eastation/recovery_cache.json"
+
 def build_engine_toml(cfg):
     """Genera el config.toml completo del motor (formato FlowStation/BlueStation 0.6)."""
     c = cfg.data; rf, cell, net = c["rf"], c["cell"], c["network"]
@@ -1873,6 +1878,12 @@ def build_engine_toml(cfg):
     L += ["", "[dashboard]", "port = 0", f"https_port = {int(ed['port'])}", 'bind = "127.0.0.1"',
           f"username = {_tv(ed['user'])}", f"password = {_tv(ed['password'])}"]
     L += ["", "[security]", f"issi_whitelist = {_tv([int(x) for x in cell['issi_whitelist']])}"]
+    # Recuperación tras reiniciar el motor: al reiniciar se pierde la lista de walkies registrados
+    # y los que siguen enganchados a la celda no se enteran (se quedan sordos hasta pulsar PTT).
+    # Con [recovery] el motor guarda la lista en disco y al arrancar les pide que se registren.
+    if "[recovery]" not in (c.get("advanced") or {}).get("extra_toml", ""):
+        L += ["", "[recovery]", f"enabled = {_tv(bool(tm.get('recover_after_restart', True)))}",
+              f"cache_path = {_tv(RECOVERY_CACHE)}", "reactive_enabled = true"]
     mnet = multinet_cells(c)
     if mnet:                     # varias redes: cada portadora con su MCC/MNC y su core
         nets = [("principal", net)] + [(f"red{i + 1}", p) for i, (p, _) in enumerate(mnet)]
@@ -3598,9 +3609,11 @@ class BrewGuard:
     """En el coche la Pi arranca antes de que el móvil dé internet: la primera conexión con
     Brew falla (sin red o con la hora mal, y con la hora mal el TLS no valida). Este vigilante
     reinicia el motor cuando la hora se pone bien o cuando el core vuelve a ser alcanzable y
-    Brew sigue caído. Como mucho una vez cada 3 minutos."""
-    DOWN_SECS = 60
-    GAP_SECS = 180
+    Brew sigue caído. Como mucho una vez cada 5 minutos."""
+    # El motor reconecta solo con el core en 1-2 min; reiniciarlo antes borra la lista de
+    # walkies registrados. Solo se reinicia si Brew lleva caído más de esto.
+    DOWN_SECS = 180
+    GAP_SECS = 300
 
     def __init__(self, cfg): self.cfg = cfg; self.down_since = None; self.last = 0; self.was_synced = None
 
