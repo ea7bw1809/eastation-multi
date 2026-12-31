@@ -17,7 +17,7 @@ import threading, time, collections, socket, ssl, struct, sys, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-VERSION = "0.9.17"
+VERSION = "0.9.18"
 ETC = "/etc/eastation"
 MASK = "••••"
 PROFILE_NET_KEYS = ("mcc", "mnc", "core_host", "core_port", "core_tls", "core_user", "core_pass")
@@ -1883,7 +1883,11 @@ def build_engine_toml(cfg):
     # Con [recovery] el motor guarda la lista en disco y al arrancar les pide que se registren.
     if "[recovery]" not in (c.get("advanced") or {}).get("extra_toml", ""):
         L += ["", "[recovery]", f"enabled = {_tv(bool(tm.get('recover_after_restart', True)))}",
-              f"cache_path = {_tv(RECOVERY_CACHE)}", "reactive_enabled = true"]
+              f"cache_path = {_tv(RECOVERY_CACHE)}", "reactive_enabled = true",
+              # Con un solo walkie el motor le repite la orden en cada trama (unas 150 en 8 s) y
+              # todas quedan en cola con acuse: tapan el alta real y el walkie tarda ~2 min en
+              # entrar. Una sola orden basta: la capa de enlace ya la reintenta 3 veces.
+              "max_replay_attempts = 1"]
     mnet = multinet_cells(c)
     if mnet:                     # varias redes: cada portadora con su MCC/MNC y su core
         nets = [("principal", net)] + [(f"red{i + 1}", p) for i, (p, _) in enumerate(mnet)]
